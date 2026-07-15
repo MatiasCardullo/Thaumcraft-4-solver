@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Resolvedor de investigación — Thaumcraft 4</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink: #15111e;
+    --panel: #211a2d;
+    --panel-2: #2a2238;
+    --vellum: #ece1c6;
+    --vellum-dim: #cfc3a3;
+    --gold: #c9a227;
+    --gold-bright: #e0bc4a;
+    --muted: #a99cc4;
+    --warn: #d9542c;
+    --line: #3a3050;
+    --radius: 10px;
+  }
+  *{ box-sizing: border-box; }
+  html,body{ margin:0; padding:0; }
+  body{
+    background: radial-gradient(ellipse at 50% -10%, #241c33 0%, var(--ink) 55%);
+    color: var(--vellum);
+    font-family: 'Inter', sans-serif;
+    min-height: 100vh;
+    padding: 28px 20px 60px;
+  }
+  .wrap{ max-width: 1180px; margin: 0 auto; }
+
+  header{ margin-bottom: 22px; text-align:center; }
+  header .eyebrow{
+    font-family:'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.22em;
+    color: var(--gold);
+    text-transform: uppercase;
+  }
+  header h1{
+    font-family:'Cinzel', serif;
+    font-size: 32px;
+    font-weight: 700;
+    margin: 6px 0 4px;
+    color: var(--vellum);
+    letter-spacing: 0.02em;
+  }
+  header p{
+    color: var(--muted);
+    font-size: 13.5px;
+    max-width: 560px;
+    margin: 0 auto;
+    line-height: 1.5;
+  }
+
+  .layout{
+    display: grid;
+    grid-template-columns: 300px 1fr;
+    gap: 22px;
+    margin-top: 28px;
+    align-items: start;
+  }
+  @media (max-width: 880px){
+    .layout{ grid-template-columns: 1fr; }
+  }
+
+  .panel{
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 18px;
+  }
+  .panel + .panel{ margin-top: 16px; }
+
+  .panel h2{
+    font-family:'Cinzel', serif;
+    font-size: 14px;
+    letter-spacing: 0.05em;
+    margin: 0 0 12px;
+    color: var(--gold-bright);
+    text-transform: uppercase;
+  }
+
+  label{
+    display:block;
+    font-size: 12px;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+
+  .row{ display:flex; gap:8px; align-items:center; }
+  input[type=number]{
+    width: 64px;
+    background: var(--ink);
+    border: 1px solid var(--line);
+    color: var(--vellum);
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-family:'JetBrains Mono', monospace;
+    font-size: 13px;
+  }
+  input[type=number]:focus, select:focus, button:focus{
+    outline: 2px solid var(--gold);
+    outline-offset: 1px;
+  }
+
+  button{
+    font-family:'Inter', sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    border: 1px solid var(--line);
+    background: var(--panel-2);
+    color: var(--vellum);
+    padding: 8px 12px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: background .15s ease, border-color .15s ease;
+  }
+  button:hover{ border-color: var(--gold); }
+  button.primary{
+    background: linear-gradient(180deg, var(--gold-bright), var(--gold));
+    color: #241c0c;
+    border: none;
+    width: 100%;
+    padding: 10px 12px;
+    font-size: 13.5px;
+  }
+  button.primary:hover{ filter: brightness(1.06); }
+  button.full{ width: 100%; }
+
+  .segmented{
+    display:flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 14px;
+  }
+  .segmented button{
+    text-align: left;
+    background: var(--ink);
+  }
+  .segmented button.active{
+    border-color: var(--gold);
+    background: var(--panel-2);
+    color: var(--gold-bright);
+  }
+
+  .hidden{ display: none !important; }
+
+  .aspect-menu{
+    max-height: 260px;
+    overflow-y: auto;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--ink);
+    margin-bottom: 4px;
+  }
+  .aspect-item{
+    display:flex;
+    align-items:center;
+    gap: 9px;
+    width: 100%;
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    padding: 7px 10px;
+    font-size: 12.5px;
+    color: var(--vellum);
+    cursor: pointer;
+    text-align: left;
+  }
+  .aspect-item:last-child{ border-bottom: none; }
+  .aspect-item:hover{ background: var(--panel-2); border-color: var(--line); }
+  .aspect-item.active{ background: var(--panel-2); color: var(--gold-bright); box-shadow: inset 2px 0 0 var(--gold); }
+  .aspect-icon{
+    width: 20px;
+    height: 20px;
+    flex: none;
+    object-fit: contain;
+    border-radius: 4px;
+  }
+
+  .hint{ font-size: 11.5px; color: var(--muted); line-height: 1.5; margin-top: 6px; }
+
+  .stage{
+    background: radial-gradient(ellipse at 50% 30%, #1e1730 0%, #130f1c 70%);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 10px;
+    display:flex;
+    justify-content: center;
+    overflow: auto;
+  }
+  svg{ display:block; }
+
+  .cell{ cursor: pointer; transition: opacity .1s ease; }
+  .cell:hover{ opacity: 0.85; }
+  .cell-label{
+    font-family:'JetBrains Mono', monospace;
+    font-size: 9px;
+    fill: #17121f;
+    pointer-events:none;
+    text-anchor: middle;
+    dominant-baseline: middle;
+    font-weight: 600;
+  }
+  .cell-label.light{ fill: var(--vellum); }
+
+  .legend{ display:flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+  .legend .item{ display:flex; align-items:center; gap: 6px; font-size: 11.5px; color: var(--muted); }
+  .swatch{
+    width: 16px; height: 16px; border-radius: 4px;
+    border: 1px solid rgba(255,255,255,.25);
+    display:flex; align-items:center; justify-content:center;
+    overflow: hidden; flex: none;
+  }
+
+  .warnbox{
+    background: rgba(217,84,44,0.12);
+    border: 1px solid rgba(217,84,44,0.45);
+    color: #f3b9a1;
+    font-size: 12.5px;
+    padding: 10px 12px;
+    border-radius: 7px;
+    margin-bottom: 8px;
+    line-height: 1.5;
+  }
+  .connbox{
+    background: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+    font-size: 12.5px;
+    line-height: 1.6;
+  }
+  .connbox .chain{ color: var(--muted); font-family:'JetBrains Mono', monospace; font-size: 11.5px; }
+  .empty-note{ color: var(--muted); font-size: 12.5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="eyebrow">Thaumcraft 4 · Mesa de investigación</div>
+    <h1>Resolvedor de enlaces arcanos</h1>
+    <p>Cargá el tablero hexagonal tal como lo ves en el juego, fijá los aspectos que pide la investigación y dejá que el sistema calcule qué aspectos poner en las celdas intermedias para conectarlos.</p>
+  </header>
+
+  <div class="layout">
+
+    <!-- CONTROLES -->
+    <div>
+      <div class="panel">
+        <h2>Tablero</h2>
+        <label for="radiusInput">Radio del hexágono</label>
+        <div class="row">
+          <input type="number" id="radiusInput" min="1" max="8" value="3">
+          <button id="newBoardBtn">Nuevo tablero</button>
+        </div>
+        <p class="hint">Generá un tablero del tamaño real que ves en tu mesa de investigación. Después bloqueá las celdas que no existan en tu tablero.</p>
+      </div>
+
+      <div class="panel">
+        <h2>Modo de edición</h2>
+        <div class="segmented" id="modeButtons">
+          <button data-mode="aspect" class="active">Fijar aspecto</button>
+          <button data-mode="block">Bloquear / desbloquear celda</button>
+          <button data-mode="clear">Borrar celda</button>
+        </div>
+        <div id="aspectPanel">
+          <label>Aspecto a fijar</label>
+          <div class="aspect-menu" id="aspectMenu"></div>
+          <p class="hint">Elegí un aspecto y hacé clic en una celda del tablero para marcarla como requerida por la investigación.</p>
+        </div>
+      </div>
+
+      <div class="panel">
+        <button class="primary" id="solveBtn">Resolver conexiones</button>
+        <p class="hint" style="margin-top:10px;">Conecta todos los aspectos fijos entre sí, asignando aspectos válidos a las celdas intermedias según el árbol de combinación.</p>
+      </div>
+    </div>
+
+    <!-- TABLERO -->
+    <div>
+      <div class="stage" id="stage"></div>
+
+      <div class="panel" style="margin-top:16px;">
+        <h2>Resultado</h2>
+        <div id="results"><p class="empty-note">Todavía no resolviste ninguna conexión. Fijá al menos 2 aspectos y tocá "Resolver conexiones".</p></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+// =====================================================================
+// 1) ÁRBOL DE ASPECTOS — editable. Revisar contra el Thaumonomicon.
+// =====================================================================
+const ASPECTS = {
+  Aer: null, Aqua: null, Ignis: null, Terra: null, Ordo: null, Perditio: null,
+  Motus:        ["Aer","Terra"],
+  Vacuos:       ["Aer","Perditio"],
+  Permutatio:   ["Perditio","Ordo"],
+  Victus:       ["Aqua","Terra"],
+  Mortuus:      ["Victus","Perditio"],
+  Potentia:     ["Ordo","Ignis"],
+  Vitreus:      ["Terra","Ordo"],
+  Praecantatio: ["Vacuos","Ordo"],
+  Perfodio:     ["Terra","Motus"],
+  Vinculum:     ["Motus","Perditio"],
+  Alienis:      ["Vacuos","Perditio"],
+  Fabrico:      ["Motus","Permutatio"],
+  Instrumentum: ["Ordo","Vitreus"],
+  Metallum:     ["Terra","Vitreus"],
+  Machina:      ["Motus","Instrumentum"],
+  Bestia:       ["Victus","Motus"],
+};
+
+function buildGraph(aspects){
+  const g = {};
+  for(const k in aspects) g[k] = new Set();
+  for(const [asp, comps] of Object.entries(aspects)){
+    if(!comps) continue;
+    const [a,b] = comps;
+    if(aspects.hasOwnProperty(a)){ g[asp].add(a); g[a].add(asp); }
+    if(aspects.hasOwnProperty(b)){ g[asp].add(b); g[b].add(asp); }
+  }
+  return g;
+}
+const ASPECT_GRAPH = buildGraph(ASPECTS);
+
+function shortestAspectPath(start, end){
+  if(start===end) return [start];
+  const visited = new Set([start]);
+  const queue = [[start]];
+  while(queue.length){
+    const path = queue.shift();
+    const node = path[path.length-1];
+    for(const nb of ASPECT_GRAPH[node]){
+      if(nb===end) return [...path, nb];
+      if(!visited.has(nb)){ visited.add(nb); queue.push([...path, nb]); }
+    }
+  }
+  return null;
+}
+
+function exactLengthWalk(start, end, length){
+  if(length < 0) return null;
+  let levels = [new Set([start])];
+  for(let i=0;i<length;i++){
+    const next = new Set();
+    for(const node of levels[levels.length-1]) for(const nb of ASPECT_GRAPH[node]) next.add(nb);
+    levels.push(next);
+    if(next.size===0) break;
+  }
+  if(levels.length <= length || !levels[length].has(end)) return null;
+  const path = [end];
+  let cur = end;
+  for(let step=length; step>0; step--){
+    const candidates = levels[step-1];
+    let chosen = null;
+    for(const c of candidates){ if(ASPECT_GRAPH[c].has(cur)){ chosen = c; break; } }
+    if(chosen===null) return null;
+    path.push(chosen);
+    cur = chosen;
+  }
+  path.reverse();
+  return path;
+}
+
+// =====================================================================
+// 2) GRID HEXAGONAL (coordenadas axiales)
+// =====================================================================
+const DIRECTIONS = [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
+const key = ([q,r]) => q+","+r;
+const neighbors = ([q,r]) => DIRECTIONS.map(([dq,dr]) => [q+dq, r+dr]);
+const hexDistance = (a,b) => { const dq=a[0]-b[0], dr=a[1]-b[1]; return (Math.abs(dq)+Math.abs(dq+dr)+Math.abs(dr))/2; };
+
+function bfsGridPath(available, start, end, avoid){
+  const ek = key(end);
+  if(key(start)===ek) return [start];
+  const visited = new Set([key(start)]);
+  const queue = [[start]];
+  while(queue.length){
+    const path = queue.shift();
+    const node = path[path.length-1];
+    for(const nb of neighbors(node)){
+      const nk = key(nb);
+      if(!available.has(nk)) continue;
+      if(avoid.has(nk) && nk!==ek) continue;
+      if(nk===ek) return [...path, nb];
+      if(!visited.has(nk)){ visited.add(nk); queue.push([...path, nb]); }
+    }
+  }
+  return null;
+}
+
+// =====================================================================
+// 3) SOLVER (MST sobre distancias físicas + cadena exacta de aspectos)
+// =====================================================================
+function solveBoard(cells){
+  const terminals = [...cells.values()].filter(c => c.state==='fixed');
+  if(terminals.length < 2){
+    return { edges: [], assignment: new Map(), warnings: ['Fijá al menos 2 aspectos en el tablero.'] };
+  }
+  const trulyAvailable = new Set([...cells.values()].filter(c=>c.state!=='blocked').map(c=>key([c.q,c.r])));
+  const terminalKeys = terminals.map(t=>key([t.q,t.r]));
+
+  const pairs = [];
+  for(let i=0;i<terminals.length;i++){
+    for(let j=i+1;j<terminals.length;j++){
+      const a=terminals[i], b=terminals[j];
+      const avoid = new Set(terminalKeys.filter(k => k!==key([a.q,a.r]) && k!==key([b.q,b.r])));
+      const path = bfsGridPath(trulyAvailable, [a.q,a.r], [b.q,b.r], avoid);
+      if(path) pairs.push({a, b, cost: path.length-1, path});
+    }
+  }
+  pairs.sort((x,y)=>x.cost-y.cost);
+
+  const parent = {};
+  terminals.forEach(t => parent[key([t.q,t.r])] = key([t.q,t.r]));
+  function find(x){ while(parent[x]!==x){ parent[x]=parent[parent[x]]; x=parent[x]; } return x; }
+  function union(x,y){ parent[find(x)] = find(y); }
+
+  const assignment = new Map();
+  for(const c of terminals) assignment.set(key([c.q,c.r]), c.aspect);
+
+  const warnings = [];
+  const edges = [];
+  for(const {a,b,path} of pairs){
+    const ka = key([a.q,a.r]), kb = key([b.q,b.r]);
+    if(find(ka)===find(kb)) continue;
+    union(ka,kb);
+    const length = path.length - 1;
+    const chain = exactLengthWalk(a.aspect, b.aspect, length);
+    if(!chain){
+      const ref = shortestAspectPath(a.aspect, b.aspect);
+      warnings.push(`No se pudo conectar ${a.aspect} con ${b.aspect} en exactamente ${length} paso(s). Camino mínimo de referencia: ${ref ? ref.join(' → ') : 'no existe conexión posible'}. Probá liberar más celdas entre ambos.`);
+      continue;
+    }
+    edges.push({ a, b, path, chain });
+    path.forEach((coord, idx) => {
+      const ck = key(coord);
+      if(cells.get(ck).state==='fixed') return;
+      assignment.set(ck, chain[idx]);
+    });
+  }
+  return { edges, assignment, warnings };
+}
+
+// =====================================================================
+// 4) COLORES (los aspectos compuestos mezclan el color de sus componentes)
+// =====================================================================
+const BASE_COLORS = {
+  Aer: '#bfe3d6', Aqua: '#3f7cac', Ignis: '#d9542c',
+  Terra: '#7a5c3e', Ordo: '#e9dcc3', Perditio: '#4a3d63',
+};
+const colorCache = {};
+function hexToRgb(h){ h=h.replace('#',''); return [parseInt(h.slice(0,2),16), parseInt(h.slice(2,4),16), parseInt(h.slice(4,6),16)]; }
+function rgbToHex([r,g,b]){ const c = v => Math.round(v).toString(16).padStart(2,'0'); return '#'+c(r)+c(g)+c(b); }
+function colorForAspect(name){
+  if(colorCache[name]) return colorCache[name];
+  if(BASE_COLORS[name]){ colorCache[name]=BASE_COLORS[name]; return BASE_COLORS[name]; }
+  const comps = ASPECTS[name];
+  if(!comps){ colorCache[name]='#8a7ca8'; return colorCache[name]; }
+  const c1 = hexToRgb(colorForAspect(comps[0]));
+  const c2 = hexToRgb(colorForAspect(comps[1]));
+  const blended = rgbToHex([(c1[0]+c2[0])/2, (c1[1]+c2[1])/2, (c1[2]+c2[2])/2]);
+  colorCache[name] = blended;
+  return blended;
+}
+function isLight(hex){
+  const [r,g,b] = hexToRgb(hex);
+  return (0.299*r + 0.587*g + 0.114*b) > 150;
+}
+
+// Ruta a los íconos SVG de cada aspecto. Colocá los archivos en una
+// carpeta "aspects" junto a este HTML, nombrados igual que el aspecto
+// (ej: aspects/Aer.svg, aspects/Ignis.svg, aspects/Praecantatio.svg).
+function iconPath(name){
+  return `aspects/${name}.svg`;
+}
+
+// =====================================================================
+// 5) ESTADO Y RENDER
+// =====================================================================
+let cells = new Map();
+let mode = 'aspect';
+let selectedAspect = Object.keys(ASPECTS)[0];
+let solution = null;
+const SIZE = 30;
+
+function buildBoard(radius){
+  const map = new Map();
+  for(let q=-radius; q<=radius; q++){
+    for(let r=-radius; r<=radius; r++){
+      if(hexDistance([0,0],[q,r]) <= radius){
+        map.set(key([q,r]), { q, r, state:'empty', aspect:null });
+      }
+    }
+  }
+  return map;
+}
+
+function hexToPixel(q,r){
+  return [ SIZE*Math.sqrt(3)*(q + r/2), SIZE*1.5*r ];
+}
+function hexCorners(cx,cy){
+  const pts = [];
+  for(let i=0;i<6;i++){
+    const ang = Math.PI/180 * (60*i - 30);
+    pts.push([cx + SIZE*Math.cos(ang), cy + SIZE*Math.sin(ang)]);
+  }
+  return pts.map(p => p.join(',')).join(' ');
+}
+
+function renderBoard(){
+  const stage = document.getElementById('stage');
+  const radius = parseInt(document.getElementById('radiusInput').value, 10);
+  const pad = SIZE * 2;
+  const w = SIZE*Math.sqrt(3)*(2*radius+1) + pad;
+  const h = SIZE*1.5*(2*radius+1) + pad;
+  const cx0 = w/2, cy0 = h/2;
+
+  let svg = `<svg viewBox="0 0 ${w} ${h}" width="${Math.min(w, 820)}" height="${Math.min(h, 720)}">`;
+
+  // líneas de conexión (debajo de las celdas)
+  if(solution && solution.edges.length){
+    svg += '<g>';
+    for(const e of solution.edges){
+      const pts = e.path.map(([q,r]) => { const [x,y]=hexToPixel(q,r); return `${x+cx0},${y+cy0}`; }).join(' ');
+      svg += `<polyline points="${pts}" fill="none" stroke="#c9a227" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" opacity="0.55"/>`;
+    }
+    svg += '</g>';
+  }
+
+  svg += '<g>';
+  for(const c of cells.values()){
+    const [x,y] = hexToPixel(c.q, c.r);
+    const cx = x + cx0, cy = y + cy0;
+    const pts = hexCorners(cx, cy);
+    let fill = '#241d33', stroke = '#453a5c', strokeW = 1.5;
+    let asp = null;
+    let labelCls = 'cell-label light';
+
+    if(c.state === 'blocked'){
+      fill = '#171220'; stroke = '#2c2440';
+    } else if(c.state === 'fixed'){
+      asp = c.aspect;
+      fill = colorForAspect(asp);
+      stroke = '#c9a227'; strokeW = 3;
+      labelCls = isLight(fill) ? 'cell-label' : 'cell-label light';
+    } else if(solution && solution.assignment.has(key([c.q,c.r]))){
+      asp = solution.assignment.get(key([c.q,c.r]));
+      fill = colorForAspect(asp);
+      stroke = '#7a6a9c'; strokeW = 1.5;
+      labelCls = isLight(fill) ? 'cell-label' : 'cell-label light';
+    }
+
+    const iconSize = SIZE * 1.05;
+    const label = asp ? asp.slice(0,4) : '';
+
+    svg += `<g class="cell" data-key="${key([c.q,c.r])}">
+      <polygon points="${pts}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeW}"><title>${asp ? asp+' ' : ''}(${c.q}, ${c.r})</title></polygon>
+      ${asp ? `
+        <text x="${cx}" y="${cy}" class="${labelCls}" data-fallback="${key([c.q,c.r])}">${label}</text>
+        <image href="${iconPath(asp)}" x="${cx - iconSize/2}" y="${cy - iconSize/2}" width="${iconSize}" height="${iconSize}"
+          style="pointer-events:none" onerror="this.style.display='none'"
+          onload="const t=this.parentNode.querySelector('text[data-fallback]'); if(t) t.style.display='none';" />
+      ` : ''}
+    </g>`;
+  }
+  svg += '</g></svg>';
+
+  stage.innerHTML = svg;
+  stage.querySelectorAll('.cell').forEach(el => {
+    el.addEventListener('click', () => handleCellClick(el.getAttribute('data-key')));
+  });
+}
+
+function handleCellClick(k){
+  const c = cells.get(k);
+  if(!c) return;
+  if(mode === 'block'){
+    if(c.state === 'fixed') return;
+    c.state = c.state === 'blocked' ? 'empty' : 'blocked';
+  } else if(mode === 'aspect'){
+    if(c.state === 'blocked') return;
+    c.state = 'fixed';
+    c.aspect = selectedAspect;
+  } else if(mode === 'clear'){
+    c.state = 'empty';
+    c.aspect = null;
+  }
+  solution = null;
+  renderBoard();
+  renderResults();
+}
+
+function renderResults(){
+  const box = document.getElementById('results');
+  if(!solution){
+    box.innerHTML = '<p class="empty-note">Todavía no resolviste ninguna conexión. Fijá al menos 2 aspectos y tocá "Resolver conexiones".</p>';
+    return;
+  }
+  let html = '';
+  for(const w of solution.warnings){
+    html += `<div class="warnbox">⚠️ ${w}</div>`;
+  }
+  if(solution.edges.length === 0 && solution.warnings.length === 0){
+    html += '<p class="empty-note">No hay suficientes aspectos fijos todavía.</p>';
+  }
+  for(const e of solution.edges){
+    html += `<div class="connbox">
+      <strong>${e.a.aspect}</strong> (${e.a.q}, ${e.a.r}) → <strong>${e.b.aspect}</strong> (${e.b.q}, ${e.b.r})
+      <div class="chain">${e.chain.join(' → ')}</div>
+    </div>`;
+  }
+  box.innerHTML = html;
+
+  // leyenda de aspectos en uso
+  const used = new Set();
+  for(const c of cells.values()) if(c.aspect) used.add(c.aspect);
+  if(solution) for(const asp of solution.assignment.values()) used.add(asp);
+  if(used.size){
+    let leg = '<div class="legend">';
+    for(const asp of [...used].sort()){
+      leg += `<div class="item">
+        <span class="swatch" style="background:${colorForAspect(asp)}">
+          <img src="${iconPath(asp)}" alt="" style="width:100%;height:100%;object-fit:contain;" onerror="this.style.display='none'">
+        </span>${asp}
+      </div>`;
+    }
+    leg += '</div>';
+    box.innerHTML += leg;
+  }
+}
+
+// =====================================================================
+// 6) INIT + EVENTOS UI
+// =====================================================================
+function buildAspectMenu(){
+  const menu = document.getElementById('aspectMenu');
+  menu.innerHTML = Object.keys(ASPECTS).sort().map(a => `
+    <button type="button" class="aspect-item${a===selectedAspect ? ' active' : ''}" data-aspect="${a}">
+      <img class="aspect-icon" src="${iconPath(a)}" alt="" onerror="this.style.display='none'">
+      <span>${a}</span>
+    </button>
+  `).join('');
+  menu.addEventListener('click', (ev) => {
+    const btn = ev.target.closest('.aspect-item');
+    if(!btn) return;
+    selectedAspect = btn.getAttribute('data-aspect');
+    menu.querySelectorAll('.aspect-item').forEach(b => b.classList.toggle('active', b===btn));
+  });
+}
+
+function updateAspectPanelVisibility(){
+  document.getElementById('aspectPanel').classList.toggle('hidden', mode !== 'aspect');
+}
+
+document.getElementById('modeButtons').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('button[data-mode]');
+  if(!btn) return;
+  mode = btn.getAttribute('data-mode');
+  document.querySelectorAll('#modeButtons button').forEach(b => b.classList.toggle('active', b===btn));
+  updateAspectPanelVisibility();
+});
+
+document.getElementById('newBoardBtn').addEventListener('click', () => {
+  const radius = Math.max(1, Math.min(8, parseInt(document.getElementById('radiusInput').value,10) || 3));
+  document.getElementById('radiusInput').value = radius;
+  cells = buildBoard(radius);
+  solution = null;
+  renderBoard();
+  renderResults();
+});
+
+document.getElementById('solveBtn').addEventListener('click', () => {
+  solution = solveBoard(cells);
+  renderBoard();
+  renderResults();
+});
+
+buildAspectMenu();
+updateAspectPanelVisibility();
+cells = buildBoard(3);
+renderBoard();
+renderResults();
+</script>
+</body>
+</html>
