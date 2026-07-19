@@ -89,22 +89,48 @@
 // =====================================================================
 const ASPECTS = {
   Aer: null, Aqua: null, Ignis: null, Terra: null, Ordo: null, Perditio: null,
-  Motus:        ["Aer","Terra"],
-  Vacuos:       ["Aer","Perditio"],
-  Permutatio:   ["Perditio","Ordo"],
-  Victus:       ["Aqua","Terra"],
-  Mortuus:      ["Victus","Perditio"],
-  Potentia:     ["Ordo","Ignis"],
-  Vitreus:      ["Terra","Ordo"],
-  Praecantatio: ["Vacuos","Ordo"],
-  Perfodio:     ["Terra","Motus"],
-  Vinculum:     ["Motus","Perditio"],
-  Alienis:      ["Vacuos","Perditio"],
-  Fabrico:      ["Motus","Permutatio"],
-  Instrumentum: ["Ordo","Vitreus"],
-  Metallum:     ["Terra","Vitreus"],
-  Machina:      ["Motus","Instrumentum"],
+  Alienis:      ["Vacuos","Tenebrae"],
+  Arbor:        ["Aer","Herba"],
   Bestia:       ["Victus","Motus"],
+  Caelum:       ["Vitreus","Metallum"],
+  Cognitio:     ["Ignis","Spiritus"],
+  Corpus:       ["Mortuus","Bestia"],
+  Exanimis:     ["Motus","Mortuus"],
+  Fabrico:      ["Humanus","Instrumentum"],
+  Fames:        ["Victus","Vacuos"],
+  Gelum:        ["Ignis","Perditio"],
+  Herba:        ["Victus","Terra"],
+  Humanus:      ["Bestia","Cognitio"],
+  Instrumentum: ["Ordo","Humanus"],
+  Iter:         ["Motus","Terra"],
+  Limus:        ["Victus","Aqua"],
+  Lucrum:       ["Humanus","Fames"],
+  Lux:          ["Aer","Ignis"],
+  Machina:      ["Motus","Instrumentum"],
+  Messis:       ["Herba","Humanus"],
+  Metallum:     ["Terra","Vitreus"],
+  Meto:         ["Messis","Instrumentum"],
+  Mortuus:      ["Victus","Perditio"],
+  Motus:        ["Aer","Ordo"],
+  Pannus:       ["Instrumentum","Bestia"],
+  Perfodio:     ["Terra","Humanus"],
+  Permutatio:   ["Perditio","Ordo"],
+  Potentia:     ["Ordo","Ignis"],
+  Praecantatio: ["Vacuos","Potentia"],
+  Sensus:       ["Aer","Spiritus"],
+  Spiritus:     ["Victus","Mortuus"],
+  Tabernus:     ["Tutamen","Iter"],
+  Telum:        ["Instrumentum","Ignis"],
+  Tempestas:    ["Aer","Aqua"],
+  Tenebrae:     ["Vacuos","Lux"],
+  Tutamen:      ["Instrumentum","Terra"],
+  Vacuos:       ["Aer","Perditio"],
+  Venenum:      ["Aqua","Perditio"],
+  Victus:       ["Aqua","Terra"],
+  Vinculum:     ["Motus","Perditio"],
+  Vitium:       ["Praecantatio","Perditio"],
+  Vitreus:      ["Terra","Ordo"],
+  Volatus:      ["Aer","Motus"]
 };
 
 function buildGraph(aspects){
@@ -248,7 +274,6 @@ function iconPath(name){
 
 // =====================================================================
 // ÁRBOL DE ASPECTOS — layout de grafo con d3-force
-// (primarios fijos en el centro, tier = distancia de combinación)
 // =====================================================================
 function computeAspectTiers(){
   const tier = {};
@@ -264,12 +289,16 @@ function computeAspectTiers(){
   return tier;
 }
 
-function buildTreeLayoutForce(){
+let treeSimulation = null;
+
+function renderTreeGraph(){
+  const container = document.getElementById('treeMapContainer');
+  container.innerHTML = '';
+
   const tiers = computeAspectTiers();
-  const maxTier = Math.max(...Object.values(tiers));
-  const ringGap = 78;
-  const size = 2 * (maxTier*ringGap + 90);
-  const center = size / 2;
+  const width  = Math.min(window.innerWidth * 0.82, 780);
+  const height = Math.min(window.innerHeight * 0.72, 620);
+  const pad = 26;
 
   const nodes = Object.keys(ASPECTS).map(name => ({ id: name, tier: tiers[name] }));
   const links = [];
@@ -279,39 +308,82 @@ function buildTreeLayoutForce(){
     links.push({ source: name, target: comps[1] });
   }
 
+  const svg = d3.select(container).append('svg')
+    .attr('viewBox', `0 0 ${width} ${height}`)
+    .attr('width', width).attr('height', height);
+
+  const linkSel = svg.append('g')
+    .selectAll('line')
+    .data(links)
+    .join('line')
+    .attr('stroke', '#5c4f7a')
+    .attr('stroke-width', 1.4)
+    .attr('opacity', 0.55);
+
+  const nodeSel = svg.append('g')
+    .selectAll('g')
+    .data(nodes)
+    .join('g')
+    .style('cursor', 'grab');
+
+  nodeSel.append('circle')
+    .attr('r', d => d.tier === 0 ? 20 : 16)
+    .attr('stroke', d => d.tier === 0 ? '#c9a227' : '#4a3d63')
+    .attr('stroke-width', d => d.tier === 0 ? 2.5 : 1.5);
+
+  nodeSel.append('image')
+    .attr('href', d => iconPath(d.id))
+    .attr('width', d => (d.tier === 0 ? 20 : 16) * 1.44)
+    .attr('height', d => (d.tier === 0 ? 20 : 16) * 1.44)
+    .attr('x', d => -((d.tier === 0 ? 20 : 16) * 1.44) / 2)
+    .attr('y', d => -((d.tier === 0 ? 20 : 16) * 1.44) / 2)
+    .style('pointer-events', 'none')
+    .on('error', function(){ d3.select(this).style('display', 'none'); });
+
+  nodeSel.append('text')
+    .text(d => d.id)
+    .attr('y', d => (d.tier === 0 ? 20 : 16) + 13)
+    .attr('text-anchor', 'middle')
+    .attr('font-size', 10)
+    .attr('fill', '#cfc3a3')
+    .attr('font-family', "'JetBrains Mono', monospace")
+    .style('pointer-events', 'none');
+
   const simulation = d3.forceSimulation(nodes)
-    .force('link', d3.forceLink(links).id(d => d.id).distance(44).strength(0.85))
-    .force('charge', d3.forceManyBody().strength(-100))
-    .force('radial', d3.forceRadial(d => d.tier * ringGap, center, center).strength(1))
-    .force('collide', d3.forceCollide(24))
-    .stop();
+    .force('link', d3.forceLink(links).id(d => d.id).distance(48).strength(0.75))
+    .force('charge', d3.forceManyBody().strength(-260))
+    .force('collide', d3.forceCollide(d => (d.tier === 0 ? 20 : 16) + 10))
+    .force('center', d3.forceCenter(width/2, height/2))
+    .force('x', d3.forceX(width/2).strength(0.03))
+    .force('y', d3.forceY(height/2).strength(0.03));
 
-  for(let i=0; i<400; i++) simulation.tick();
+  simulation.on('tick', () => {
+    for(const n of nodes){
+      n.x = Math.max(pad, Math.min(width - pad, n.x));
+      n.y = Math.max(pad, Math.min(height - pad, n.y));
+    }
+    linkSel
+      .attr('x1', d => d.source.x).attr('y1', d => d.source.y)
+      .attr('x2', d => d.target.x).attr('y2', d => d.target.y);
+    nodeSel.attr('transform', d => `translate(${d.x},${d.y})`);
+  });
 
-  return { nodes, links, size };
-}
-
-function buildTreeMapSVG(){
-  const { nodes, links, size } = buildTreeLayoutForce();
-  let svg = `<svg viewBox="0 0 ${size} ${size}" width="${Math.min(size,680)}" height="${Math.min(size,680)}">`;
-
-  svg += '<g>';
-  for(const l of links){
-    const s = l.source, t = l.target;
-    svg += `<line x1="${s.x}" y1="${s.y}" x2="${t.x}" y2="${t.y}" stroke="#5c4f7a" stroke-width="1.4" opacity="0.55"/>`;
+  function dragstarted(event, d){
+    if(!event.active) simulation.alphaTarget(0.3).restart();
+    d.fx = d.x; d.fy = d.y;
+    d3.select(this).style('cursor', 'grabbing');
   }
-  svg += '</g><g>';
-
-  for(const n of nodes){
-    const r = n.tier === 0 ? 20 : 16;
-    svg += `<g>
-      <circle cx="${n.x}" cy="${n.y}" r="${r}" stroke="${n.tier===0 ? '#c9a227' : '#4a3d63'}" stroke-width="${n.tier===0 ? 2.5 : 1.5}"/>
-      <image href="${iconPath(n.id)}" x="${n.x-r*0.72}" y="${n.y-r*0.72}" width="${r*1.44}" height="${r*1.44}" style="pointer-events:none" onerror="this.style.display='none'"/>
-      <text x="${n.x}" y="${n.y+r+13}" text-anchor="middle" font-size="10" fill="#cfc3a3" font-family="'JetBrains Mono', monospace">${n.id}</text>
-    </g>`;
+  function dragged(event, d){
+    d.fx = event.x; d.fy = event.y;
   }
-  svg += '</g></svg>';
-  return svg;
+  function dragended(event, d){
+    if(!event.active) simulation.alphaTarget(0);
+    d.fx = null; d.fy = null;
+    d3.select(this).style('cursor', 'grab');
+  }
+  nodeSel.call(d3.drag().on('start', dragstarted).on('drag', dragged).on('end', dragended));
+
+  treeSimulation = simulation;
 }
 
 // =====================================================================
@@ -527,12 +599,16 @@ document.getElementById('rotateRightBtn').addEventListener('click', () => {
 
 const treeModal = document.getElementById('treeModal');
 document.getElementById('treeBtn').addEventListener('click', () => {
-  document.getElementById('treeMapContainer').innerHTML = buildTreeMapSVG();
   treeModal.classList.remove('hidden');
+  renderTreeGraph();
 });
-document.getElementById('closeTreeBtn').addEventListener('click', () => treeModal.classList.add('hidden'));
-treeModal.addEventListener('click', (ev) => { if(ev.target === treeModal) treeModal.classList.add('hidden'); });
-document.addEventListener('keydown', (ev) => { if(ev.key === 'Escape') treeModal.classList.add('hidden'); });
+function closeTreeModal(){
+  treeModal.classList.add('hidden');
+  if(treeSimulation){ treeSimulation.stop(); treeSimulation = null; }
+}
+document.getElementById('closeTreeBtn').addEventListener('click', closeTreeModal);
+treeModal.addEventListener('click', (ev) => { if(ev.target === treeModal) closeTreeModal(); });
+document.addEventListener('keydown', (ev) => { if(ev.key === 'Escape' && !treeModal.classList.contains('hidden')) closeTreeModal(); });
 
 buildAspectMenu();
 updateAspectPanelVisibility();
