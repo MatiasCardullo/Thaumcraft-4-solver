@@ -8,57 +8,6 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
-<style>
-  .stage-wrap{ position: relative; }
-  .stage-corner-btn{
-    position: absolute;
-    top: 10px;
-    z-index: 5;
-    width: 34px;
-    height: 34px;
-    border-radius: 50%;
-    padding: 0;
-    font-size: 15px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: var(--panel-2, #2a2238);
-    border: 1px solid var(--line, #3a3050);
-    color: var(--gold-bright, #e0bc4a);
-    cursor: pointer;
-  }
-  .stage-corner-btn:hover{ border-color: var(--gold, #c9a227); }
-  .stage-corner-btn.left{ left: 10px; }
-  .stage-corner-btn.right{ right: 10px; }
-
-  .trash-zone{
-    position: absolute;
-    bottom: 10px;
-    right: 10px;
-    width: 46px;
-    height: 46px;
-    border-radius: 10px;
-    border: 1.5px dashed var(--line, #3a3050);
-    background: rgba(0,0,0,0.25);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 20px;
-    z-index: 5;
-    opacity: 0.55;
-    transition: opacity .15s ease, border-color .15s ease, background .15s ease, transform .15s ease;
-  }
-  .trash-zone.drag-active{ opacity: 0.9; }
-  .trash-zone.drag-hover{
-    opacity: 1;
-    border-color: var(--warn, #d9542c);
-    background: rgba(217,84,44,0.18);
-    transform: scale(1.12);
-  }
-
-  .cell-fixed{ cursor: grab; }
-  .cell.dragging{ opacity: 0.35; }
-</style>
 
 </head>
 <body>
@@ -127,6 +76,11 @@
       <div class="panel" style="margin-top:16px;">
         <h2>Resultado</h2>
         <div id="results"><p class="empty-note">Todavía no resolviste ninguna conexión. Fijá al menos 2 aspectos y tocá "Resolver conexiones".</p></div>
+        <div class="result-nav hidden" id="resultNav">
+          <button id="prevResultBtn" class="nav-arrow" title="Resultado anterior" aria-label="Resultado anterior">‹</button>
+          <span id="resultNavLabel" class="nav-label"></span>
+          <button id="nextResultBtn" class="nav-arrow" title="Resultado siguiente" aria-label="Resultado siguiente">›</button>
+        </div>
       </div>
     </div>
 
@@ -168,6 +122,7 @@ const ASPECTS = {
   Permutatio:   ["Perditio","Ordo"],
   Potentia:     ["Ordo","Ignis"],
   Praecantatio: ["Vacuos","Potentia"],
+  Sano:         ["Victus","Ordo"],
   Sensus:       ["Aer","Spiritus"],
   Spiritus:     ["Victus","Mortuus"],
   Tabernus:     ["Tutamen","Iter"],
@@ -299,87 +254,156 @@ function findPathOfLength(available, avoid, start, end, targetLength, maxExplore
 }
 
 // =====================================================================
-// SOLVER (MST aproximado + reserva de celdas por conexión + zigzag)
+// SOLVER (árbol incremental con ramificación + rotación de pares
+// iniciales + ranking por celdas usadas)
 // =====================================================================
-function solveBoard(cells){
-  const terminals = [...cells.values()].filter(c => c.state==='fixed');
-  if(terminals.length < 2){
-    return { edges: [], assignment: new Map(), warnings: ['Fijá al menos 2 aspectos en el tablero.'] };
-  }
-  const trulyAvailable = new Set([...cells.values()].filter(c=>c.state!=='blocked').map(c=>key([c.q,c.r])));
-  const terminalKeys = terminals.map(t=>key([t.q,t.r]));
 
-  // 1) Topología del MST usando distancia hexagonal directa (rápido, no
-  //    depende todavía de qué celdas queden ocupadas).
-  const parent = {};
-  terminals.forEach(t => parent[key([t.q,t.r])] = key([t.q,t.r]));
-  function find(x){ while(parent[x]!==x){ parent[x]=parent[parent[x]]; x=parent[x]; } return x; }
-  function union(x,y){ parent[find(x)] = find(y); }
-
-  const approxPairs = [];
-  for(let i=0;i<terminals.length;i++){
-    for(let j=i+1;j<terminals.length;j++){
-      const a=terminals[i], b=terminals[j];
-      approxPairs.push({ a, b, approx: hexDistance([a.q,a.r],[b.q,b.r]) });
-    }
-  }
-  approxPairs.sort((x,y)=>x.approx-y.approx);
-
-  const mstPairs = [];
-  for(const p of approxPairs){
-    const ka=key([p.a.q,p.a.r]), kb=key([p.b.q,p.b.r]);
-    if(find(ka)===find(kb)) continue;
-    union(ka,kb);
-    mstPairs.push(p);
-  }
-
-  // 2) Procesar cada arista reservando las celdas que va usando, para que
-  //    dos conexiones nunca se pisen ni se sobreescriban entre sí.
-  const assignment = new Map();
-  for(const t of terminals) assignment.set(key([t.q,t.r]), t.aspect);
-  const occupied = new Set(terminalKeys);
-
+// Intenta conectar dos celdas ya ubicadas en el tablero (cada una con un
+// aspecto ya definido), evitando pasar por cualquier celda ya ocupada
+// por otra conexión. Prueba primero el camino más corto y, si la cadena
+// de aspectos no encaja en esa longitud, va probando caminos más largos
+// (zigzag) hasta encontrar uno que sí calce.
+function tryConnectCells(trulyAvailable, occupied, fromCoord, fromAspect, toCoord, toAspect){
   const MAX_EXTRA = 12;     // cuánto zigzag extra se permite probar
   const MAX_EXPLORE = 4000; // límite de nodos explorados por búsqueda, para no colgar el navegador
 
-  const warnings = [];
+  const fromK = key(fromCoord), toK = key(toCoord);
+  const avoidCells = new Set([...occupied].filter(k => k!==fromK && k!==toK));
+
+  const minPath = bfsGridPath(trulyAvailable, fromCoord, toCoord, avoidCells);
+  if(!minPath) return null;
+  const minLen = minPath.length - 1;
+
+  for(let L = minLen; L <= minLen + MAX_EXTRA; L++){
+    const chain = exactLengthWalk(fromAspect, toAspect, L);
+    if(!chain) continue; // esta longitud no sirve para la cadena de aspectos
+    const path = (L === minLen) ? minPath : findPathOfLength(trulyAvailable, avoidCells, fromCoord, toCoord, L, MAX_EXPLORE);
+    if(path) return { path, chain };
+  }
+  return null;
+}
+
+// Arma un árbol de conexiones arrancando por el par (t1, t2): primero
+// calcula ese camino, y recién después va sumando el resto de los
+// aspectos fijos de a uno, probando conectar cada nuevo aspecto tanto
+// contra los aspectos ya sumados como contra cualquier celda intermedia
+// de los caminos ya trazados (así puede "ramificar" en vez de ir
+// siempre aspecto final contra aspecto final).
+function buildTreeStartingWith(cellsMap, terminals, trulyAvailable, t1, t2){
+  const MAX_ATTACH_CANDIDATES = 8; // cuántos puntos de anclaje cercanos se prueban por aspecto nuevo
+
+  // Todas las celdas fijas son obstáculo desde el arranque: ninguna
+  // conexión debe atravesar el aspecto fijo de otra investigación.
+  const occupied = new Set(terminals.map(t => key([t.q,t.r])));
+  const treeNodes = new Map(); // clave de celda -> aspecto, solo nodos ya conectados al árbol
   const edges = [];
+  const warnings = [];
 
-  for(const { a, b } of mstPairs){
-    const ka = key([a.q,a.r]), kb = key([b.q,b.r]);
-    const avoidCells = new Set([...occupied].filter(k => k!==ka && k!==kb));
-
-    const minPath = bfsGridPath(trulyAvailable, [a.q,a.r], [b.q,b.r], avoidCells);
-    if(!minPath){
-      warnings.push(`No encontré espacio libre para conectar ${a.aspect} (${a.q}, ${a.r}) con ${b.aspect} (${b.q}, ${b.r}): todas las rutas están ocupadas por otras conexiones. Liberá más celdas del tablero.`);
-      continue;
-    }
-    const minLen = minPath.length - 1;
-
-    let found = null;
-    for(let L = minLen; L <= minLen + MAX_EXTRA; L++){
-      const chain = exactLengthWalk(a.aspect, b.aspect, L);
-      if(!chain) continue; // esta longitud no sirve para la cadena de aspectos
-      const path = (L === minLen) ? minPath : findPathOfLength(trulyAvailable, avoidCells, [a.q,a.r], [b.q,b.r], L, MAX_EXPLORE);
-      if(path){ found = { path, chain }; break; }
-    }
-
-    if(!found){
-      const ref = shortestAspectPath(a.aspect, b.aspect);
-      warnings.push(`No se pudo conectar ${a.aspect} con ${b.aspect}: no entra en el espacio disponible ni haciendo zigzag. Camino mínimo de aspectos de referencia: ${ref ? ref.join(' → ') : 'no existe conexión posible'}. Probá liberar más celdas entre ambos.`);
-      continue;
-    }
-
-    edges.push({ a, b, path: found.path, chain: found.chain });
-    found.path.forEach((coord, idx) => {
+  function addPathToTree(fromNode, toNode, res){
+    edges.push({ a: fromNode, b: toNode, path: res.path, chain: res.chain });
+    res.path.forEach((coord, idx) => {
       const ck = key(coord);
       occupied.add(ck);
-      if(cells.get(ck).state === 'fixed') return;
-      assignment.set(ck, found.chain[idx]);
+      if(cellsMap.get(ck).state !== 'fixed'){
+        treeNodes.set(ck, res.chain[idx]);
+      }
     });
   }
 
-  return { edges, assignment, warnings };
+  treeNodes.set(key([t1.q,t1.r]), t1.aspect);
+  treeNodes.set(key([t2.q,t2.r]), t2.aspect);
+
+  const firstRes = tryConnectCells(trulyAvailable, occupied, [t1.q,t1.r], t1.aspect, [t2.q,t2.r], t2.aspect);
+  if(firstRes){
+    addPathToTree(t1, t2, firstRes);
+  } else {
+    warnings.push(`No encontré espacio libre para conectar ${t1.aspect} (${t1.q}, ${t1.r}) con ${t2.aspect} (${t2.q}, ${t2.r}): todas las rutas están ocupadas o no alcanzan. Liberá más celdas del tablero.`);
+  }
+
+  let remaining = terminals.filter(t => t !== t1 && t !== t2);
+
+  while(remaining.length){
+    // El próximo aspecto a sumar es el geométricamente más cercano a
+    // algún nodo que ya está en el árbol (aspecto o celda intermedia).
+    let pick = null;
+    for(const t of remaining){
+      let bestDist = Infinity;
+      for(const ck of treeNodes.keys()){
+        const [q,r] = ck.split(',').map(Number);
+        const d = hexDistance([t.q,t.r],[q,r]);
+        if(d < bestDist) bestDist = d;
+      }
+      if(!pick || bestDist < pick.bestDist) pick = { t, bestDist };
+    }
+    const t = pick.t;
+    remaining = remaining.filter(x => x !== t);
+
+    // Candidatos de anclaje: cualquier nodo ya en el árbol (aspecto
+    // fijo o celda intermedia de un camino ya trazado), del más cercano
+    // al más lejano.
+    const candidates = [...treeNodes.entries()]
+      .map(([ck,asp]) => { const [q,r] = ck.split(',').map(Number); return { q, r, aspect: asp, d: hexDistance([t.q,t.r],[q,r]) }; })
+      .sort((x,y) => x.d - y.d)
+      .slice(0, MAX_ATTACH_CANDIDATES);
+
+    let connected = false;
+    for(const cand of candidates){
+      const res = tryConnectCells(trulyAvailable, occupied, [t.q,t.r], t.aspect, [cand.q,cand.r], cand.aspect);
+      if(res){
+        addPathToTree(t, { q: cand.q, r: cand.r, aspect: cand.aspect }, res);
+        connected = true;
+        break;
+      }
+    }
+
+    if(!connected){
+      const ref = candidates[0] ? shortestAspectPath(t.aspect, candidates[0].aspect) : null;
+      warnings.push(`No se pudo conectar ${t.aspect} (${t.q}, ${t.r}) con el resto de la red${ref ? `. Camino mínimo de aspectos de referencia: ${ref.join(' → ')}` : ''}. Probá liberar más celdas.`);
+      // Lo dejamos como semilla suelta igual, por si otro aspecto que
+      // se sume más adelante logra alcanzarlo desde otro lado.
+      treeNodes.set(key([t.q,t.r]), t.aspect);
+    }
+  }
+
+  const cellsUsed = [...treeNodes.keys()].filter(ck => cellsMap.get(ck).state !== 'fixed').length;
+  return { edges, assignment: new Map(treeNodes), warnings, cellsUsed };
+}
+
+// Genera varias soluciones candidatas —una por cada par inicial posible
+// (con 3 aspectos: A→B luego C, B→C luego A, A→C luego B; con más
+// aspectos, todos los pares posibles)— y las devuelve ordenadas primero
+// por menos advertencias y después por menos celdas intermedias usadas
+function solveBoard(cells){
+  const terminals = [...cells.values()].filter(c => c.state==='fixed');
+  if(terminals.length < 2){
+    return [{ edges: [], assignment: new Map(), warnings: ['Fijá al menos 2 aspectos en el tablero.'], cellsUsed: 0 }];
+  }
+  const trulyAvailable = new Set([...cells.values()].filter(c=>c.state!=='blocked').map(c=>key([c.q,c.r])));
+
+  const results = [];
+  for(let i=0;i<terminals.length;i++){
+    for(let j=i+1;j<terminals.length;j++){
+      results.push(buildTreeStartingWith(cells, terminals, trulyAvailable, terminals[i], terminals[j]));
+    }
+  }
+
+  // Quita soluciones que terminan siendo idénticas en el tablero
+  // (mismas celdas con los mismos aspectos asignados).
+  const seen = new Set();
+  const unique = [];
+  for(const r of results){
+    const fp = [...r.assignment.entries()].sort().map(([k,v]) => k+':'+v).join('|') + '#' + r.warnings.length;
+    if(seen.has(fp)) continue;
+    seen.add(fp);
+    unique.push(r);
+  }
+
+  unique.sort((a,b) => {
+    if(a.warnings.length !== b.warnings.length) return a.warnings.length - b.warnings.length;
+    return a.cellsUsed - b.cellsUsed;
+  });
+
+  return unique.slice(0, 8);
 }
 
 // Ruta a los íconos SVG de cada aspecto. Colocá los archivos en una
@@ -536,9 +560,19 @@ function renderTreeGraph(){
 let cells = new Map();
 let mode = 'aspect';
 let selectedAspect = Object.keys(ASPECTS)[0];
+let solutions = [];
+let currentSolutionIndex = 0;
 let solution = null;
 let rotation = 0;
 const SIZE = 30;
+
+// Limpia cualquier solución calculada (se usa cada vez que el tablero
+// cambia, para no mostrar un resultado que ya no corresponde).
+function clearSolutions(){
+  solutions = [];
+  currentSolutionIndex = 0;
+  solution = null;
+}
 
 function buildBoard(radius){
   const map = new Map();
@@ -719,7 +753,7 @@ function attachCellInteractions(cx0, cy0){
       if(droppedOnTrash){
         sourceCell.state = 'empty';
         sourceCell.aspect = null;
-        solution = null;
+        clearSolutions();
         renderBoard();
         renderResults();
         return;
@@ -739,7 +773,7 @@ function attachCellInteractions(cx0, cy0){
         sourceCell.state = 'empty';
         sourceCell.aspect = null;
       }
-      solution = null;
+      clearSolutions();
       renderBoard();
       renderResults();
     });
@@ -758,17 +792,21 @@ function handleCellClick(k){
     c.state = 'fixed';
     c.aspect = selectedAspect;
   }
-  solution = null;
+  clearSolutions();
   renderBoard();
   renderResults();
 }
 
 function renderResults(){
   const box = document.getElementById('results');
-  if(!solution){
+  const nav = document.getElementById('resultNav');
+
+  if(!solutions.length || !solution){
     box.innerHTML = '<p class="empty-note">Todavía no resolviste ninguna conexión. Fijá al menos 2 aspectos y tocá "Resolver conexiones".</p>';
+    nav.classList.add('hidden');
     return;
   }
+
   let html = '';
   for(const w of solution.warnings){
     html += `<div class="warnbox">⚠️ ${w}</div>`;
@@ -787,7 +825,7 @@ function renderResults(){
   // leyenda de aspectos en uso
   const used = new Set();
   for(const c of cells.values()) if(c.aspect) used.add(c.aspect);
-  if(solution) for(const asp of solution.assignment.values()) used.add(asp);
+  for(const asp of solution.assignment.values()) used.add(asp);
   if(used.size){
     let leg = '<div class="legend">';
     for(const asp of [...used].sort()){
@@ -800,10 +838,19 @@ function renderResults(){
     leg += '</div>';
     box.innerHTML += leg;
   }
+
+  if(solutions.length > 1){
+    nav.classList.remove('hidden');
+    const n = solution.cellsUsed;
+    document.getElementById('resultNavLabel').textContent =
+      `Resultado ${currentSolutionIndex+1} de ${solutions.length} · ${n} celda${n===1?'':'s'} intermedia${n===1?'':'s'}`;
+  } else {
+    nav.classList.add('hidden');
+  }
 }
 
 // =====================================================================
-// 6) INIT + EVENTOS UI
+// INIT + EVENTOS UI
 // =====================================================================
 function buildAspectMenu(){
   const menu = document.getElementById('aspectMenu');
@@ -837,13 +884,31 @@ document.getElementById('newBoardBtn').addEventListener('click', () => {
   const radius = Math.max(1, Math.min(8, parseInt(document.getElementById('radiusInput').value,10) || 3));
   document.getElementById('radiusInput').value = radius;
   cells = buildBoard(radius);
-  solution = null;
+  clearSolutions();
   renderBoard();
   renderResults();
 });
 
 document.getElementById('solveBtn').addEventListener('click', () => {
-  solution = solveBoard(cells);
+  solutions = solveBoard(cells);
+  currentSolutionIndex = 0;
+  solution = solutions[currentSolutionIndex] || null;
+  renderBoard();
+  renderResults();
+});
+
+document.getElementById('prevResultBtn').addEventListener('click', () => {
+  if(!solutions.length) return;
+  currentSolutionIndex = (currentSolutionIndex - 1 + solutions.length) % solutions.length;
+  solution = solutions[currentSolutionIndex];
+  renderBoard();
+  renderResults();
+});
+
+document.getElementById('nextResultBtn').addEventListener('click', () => {
+  if(!solutions.length) return;
+  currentSolutionIndex = (currentSolutionIndex + 1) % solutions.length;
+  solution = solutions[currentSolutionIndex];
   renderBoard();
   renderResults();
 });
