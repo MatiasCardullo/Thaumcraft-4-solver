@@ -1,0 +1,28 @@
+{
+  "name": "Resolvedor de investigación — Thaumcraft 4",
+  "short_name": "Thaumcraft Solver",
+  "description": "Calculá las conexiones de aspectos en la mesa de investigación de Thaumcraft 4.",
+  "id": "/",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "orientation": "any",
+  "background_color": "#15111e",
+  "theme_color": "#15111e",
+  "screenshots" : [
+    {
+      "src": "screenshot.png",
+      "sizes": "1920x1080",
+      "type": "image/png",
+      "platform": "wide"
+    }
+  ],
+  "lang": "es",
+  "dir": "ltr",
+  "categories": ["games", "utilities"],
+  "icons": [
+    { "src": "/icon-256.png",  "sizes": "256x256",   "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png",  "sizes": "512x512",   "type": "image/png", "purpose": "any" }
+  ]
+}
