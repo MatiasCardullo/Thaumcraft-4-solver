@@ -433,6 +433,78 @@ svg {
     min-height: 420px;
 }
 
+.tree-mod-list {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    margin: 0 0 12px;
+}
+
+.tree-mod-label {
+    font-size: 12px;
+    color: var(--muted);
+    margin-right: 2px;
+}
+
+.tree-mod-toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--muted);
+    margin: 0;
+    cursor: pointer;
+}
+
+.tree-mod-toggle input {
+    accent-color: var(--gold);
+    cursor: pointer;
+}
+
+.joint-handle {
+    fill: transparent;
+    stroke: none;
+    pointer-events: none;
+}
+
+.tree-aspect-info {
+    margin-top: 14px;
+    background: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 10px 12px;
+}
+
+.tree-aspect-info .title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: 'Cinzel', serif;
+    font-size: 13.5px;
+    color: var(--gold-bright);
+    margin-bottom: 5px;
+}
+
+.tree-aspect-info .title img {
+    width: 18px;
+    height: 18px;
+    object-fit: contain;
+}
+
+.tree-aspect-info .breakdown {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11.5px;
+    color: var(--vellum-dim);
+    line-height: 1.5;
+}
+
+.tree-aspect-info .meta {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 4px;
+}
+
 .stage-wrap {
     position: relative;
 }

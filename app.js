@@ -8,7 +8,6 @@ const ASPECTS = {
   Alienis:      ["Vacuos","Tenebrae"],
   Arbor:        ["Aer","Herba"],
   Bestia:       ["Victus","Motus"],
-  Caelum:       ["Vitreus","Metallum"],
   Cognitio:     ["Ignis","Spiritus"],
   Corpus:       ["Mortuus","Bestia"],
   Exanimis:     ["Motus","Mortuus"],
@@ -36,7 +35,6 @@ const ASPECTS = {
   Sano:         ["Victus","Ordo"],
   Sensus:       ["Aer","Spiritus"],
   Spiritus:     ["Victus","Mortuus"],
-  Tabernus:     ["Tutamen","Iter"],
   Telum:        ["Instrumentum","Ignis"],
   Tempestas:    ["Aer","Aqua"],
   Tenebrae:     ["Vacuos","Lux"],
@@ -49,6 +47,46 @@ const ASPECTS = {
   Vitreus:      ["Terra","Ordo"],
   Volatus:      ["Aer","Motus"]
 };
+
+// Aspectos agregados por mods de terceros (no forman parte de Thaumcraft
+// 4 base, así que quedan afuera del resolvedor y solo aparecen en el
+// árbol de aspectos si el usuario tilda la casilla correspondiente).
+const EXTRA_ASPECTS = {
+  Caelum:    { comps: ["Vitreus","Metallum"],  mod: "Thaumic Boots" },
+  Tabernus:  { comps: ["Tutamen","Iter"],      mod: "Thaumic Boots" },
+  Exubitor:  { comps: ["Alienis","Mortuus"],   mod: "Thaumic Warden" },
+  Desidia:   { comps: ["Vinculum","Spiritus"], mod: "Forbidden Magic" },
+  Gula:      { comps: ["Fames","Vacuos"],      mod: "Forbidden Magic" },
+  Infernus:  { comps: ["Ignis","Praecantatio"],mod: "Forbidden Magic" },
+  Invidia:   { comps: ["Sensus","Fames"],      mod: "Forbidden Magic" },
+  Ira:       { comps: ["Ignis","Telum"],       mod: "Forbidden Magic" },
+  Luxuria:   { comps: ["Corpus","Fames"],      mod: "Forbidden Magic" },
+  Superbia:  { comps: ["Volatus","Vacuos"],    mod: "Forbidden Magic" },
+  Sanctus:   { comps: ["Spiritus","Auram"],    mod: "The Elysium" },
+  Electrum:  { comps: ["Potentia","Machina"],  mod: "GregTech" },
+  Magneto:   { comps: ["Metallum","Iter"],     mod: "GregTech" },
+  Nebrisum:  { comps: ["Lucrum","Perfodio"],   mod: "GregTech" },
+  Radio:     { comps: ["Potentia","Lux"],      mod: "GregTech" },
+  Strontio:  { comps: ["Perditio","Cognitio"], mod: "GregTech" },
+  Terminus:  { comps: ["Alienis","Lucrum"],    mod: "Avaritia" },
+  Tempus:    { comps: ["Vacuos","Ordo"],       mod: "Magic Bees" },
+  Tincturem: { comps: ["Lux","Ordo"],          mod: "Botanical Addon" },
+};
+
+// Descompone un aspecto en la cantidad total de cada aspecto primario
+// (Aer/Aqua/Ignis/Terra/Ordo/Perditio) que hace falta para llegar a él
+// combinando recursivamente sus componentes.
+function computePrimalBreakdown(name, aspectsDict){
+  const result = {};
+  function walk(n, count){
+    const comps = aspectsDict[n];
+    if(!comps){ result[n] = (result[n] || 0) + count; return; }
+    walk(comps[0], count);
+    walk(comps[1], count);
+  }
+  walk(name, 1);
+  return result;
+}
 
 function buildGraph(aspects){
   const g = {};
@@ -67,17 +105,18 @@ const ASPECT_GRAPH = buildGraph(ASPECTS);
 // compuesto suma 1 + la complejidad de sus dos componentes. Así un
 // aspecto armado a partir de compuestos ya complejos pesa mucho más
 // que uno armado directamente de primarios.
-function computeAspectComplexity(){
+function computeAspectComplexity(aspectsDict){
+  aspectsDict = aspectsDict || ASPECTS;
   const complexity = {};
   function getComplexity(name){
     if(complexity[name] !== undefined) return complexity[name];
-    const comps = ASPECTS[name];
+    const comps = aspectsDict[name];
     if(!comps){ complexity[name] = 1; return 1; }
     const c = 1 + getComplexity(comps[0]) + getComplexity(comps[1]);
     complexity[name] = c;
     return c;
   }
-  Object.keys(ASPECTS).forEach(getComplexity);
+  Object.keys(aspectsDict).forEach(getComplexity);
   return complexity;
 }
 const ASPECT_COMPLEXITY = computeAspectComplexity();
@@ -86,10 +125,11 @@ const ASPECT_COMPLEXITY = computeAspectComplexity();
 // aspecto como componente de otro aspecto (ej: Aer entra en varias
 // recetas, Permutatio no entra en ninguna). Por ahora solo se calcula;
 // todavía no se usa en el solver ni en el ranking.
-function computeAspectInteraction(){
+function computeAspectInteraction(aspectsDict){
+  aspectsDict = aspectsDict || ASPECTS;
   const interaction = {};
-  Object.keys(ASPECTS).forEach(name => interaction[name] = 0);
-  for(const comps of Object.values(ASPECTS)){
+  Object.keys(aspectsDict).forEach(name => interaction[name] = 0);
+  for(const comps of Object.values(aspectsDict)){
     if(!comps) continue;
     interaction[comps[0]] = (interaction[comps[0]] || 0) + 1;
     interaction[comps[1]] = (interaction[comps[1]] || 0) + 1;
@@ -474,50 +514,139 @@ function iconPath(name){
 // =====================================================================
 // ÁRBOL DE ASPECTOS — layout de grafo con d3-force
 // =====================================================================
-function computeAspectTiers(){
+function computeAspectTiers(aspectsDict){
+  aspectsDict = aspectsDict || ASPECTS;
   const tier = {};
   function getTier(name){
     if(tier[name] !== undefined) return tier[name];
-    const comps = ASPECTS[name];
+    const comps = aspectsDict[name];
     if(!comps){ tier[name] = 0; return 0; }
     const t = 1 + Math.max(getTier(comps[0]), getTier(comps[1]));
     tier[name] = t;
     return t;
   }
-  Object.keys(ASPECTS).forEach(getTier);
+  Object.keys(aspectsDict).forEach(getTier);
   return tier;
 }
 
 let treeSimulation = null;
+// Guarda la última posición conocida de cada nodo (aspectos y joints)
+// entre renders, para no perder el acomodo manual cada vez que se abre
+// la pestaña o se tilda/destilda un mod. Vive mientras dure la sesión
+// de la página (se pierde al recargar).
+const treeNodePositions = new Map();
+
+// Lee qué mods están tildados en la lista de checkboxes de la pestaña.
+function getEnabledMods(){
+  const enabled = new Set();
+  document.querySelectorAll('.mod-checkbox:checked').forEach(cb => {
+    enabled.add(cb.getAttribute('data-mod'));
+  });
+  return enabled;
+}
+
+// Combina los aspectos base con los de los mods tildados en `enabledMods`
+// (un Set de nombres de mod, ej. nuevo Set(["Forbidden Magic"])).
+function buildCombinedAspects(enabledMods){
+  if(!enabledMods || enabledMods.size === 0) return ASPECTS;
+  const combined = { ...ASPECTS };
+  for(const [name, info] of Object.entries(EXTRA_ASPECTS)){
+    if(enabledMods.has(info.mod)) combined[name] = info.comps;
+  }
+  return combined;
+}
+
+// Corta un segmento que va de (x0,y0) hacia (x1,y1) a una distancia `r`
+// del punto de partida, siguiendo esa misma dirección. Se usa para que
+// las curvas no arranquen/terminen debajo del círculo de cada aspecto.
+function trimTowards(x0, y0, x1, y1, r){
+  const dx = x1 - x0, dy = y1 - y0;
+  const dist = Math.sqrt(dx*dx + dy*dy) || 1;
+  return [x0 + (dx/dist) * r, y0 + (dy/dist) * r];
+}
 
 function renderTreeGraph(){
   const container = document.getElementById('treeMapContainer');
+
+  // Antes de tirar el gráfico viejo, guardamos dónde había quedado
+  // parado cada nodo (incluidos los joints) para poder retomar desde
+  // ahí la próxima vez, en lugar de volver a barajar todo.
+  if(treeSimulation){
+    for(const n of treeSimulation.nodes()) treeNodePositions.set(n.id, { x: n.x, y: n.y });
+    treeSimulation.stop();
+    treeSimulation = null;
+  }
   container.innerHTML = '';
 
-  const tiers = computeAspectTiers();
+  const infoPanel = document.getElementById('treeAspectInfo');
+  if(infoPanel){ infoPanel.classList.add('hidden'); infoPanel.innerHTML = ''; }
+
+  const enabledMods = getEnabledMods();
+  const combinedAspects = buildCombinedAspects(enabledMods);
+
+  const tiers = computeAspectTiers(combinedAspects);
+  const complexity = computeAspectComplexity(combinedAspects);
+  const interaction = computeAspectInteraction(combinedAspects);
   const width  = Math.min(window.innerWidth * 0.82, 780);
   const height = Math.min(window.innerHeight * 0.72, 620);
   const pad = 26;
 
   // El tamaño del círculo de cada aspecto refleja su peso de
-  // interacción (ASPECT_INTERACTION): en cuántas combinaciones
-  // distintas se usa como componente. El color/borde sigue marcando
-  // si es un aspecto primario o no.
+  // interacción: en cuántas combinaciones distintas se usa como
+  // componente. El color/borde marca si es un aspecto primario, un
+  // compuesto de Thaumcraft base, o un aspecto agregado por un mod.
   const MIN_R = 12, MAX_R = 26;
-  const maxInteraction = Math.max(1, ...Object.values(ASPECT_INTERACTION));
-  const nodes = Object.keys(ASPECTS).map(name => {
-    const w = ASPECT_INTERACTION[name] || 0;
+  const maxInteraction = Math.max(1, ...Object.values(interaction));
+  const nodes = Object.keys(combinedAspects).map(name => {
+    const w = interaction[name] || 0;
     const r = MIN_R + (w / maxInteraction) * (MAX_R - MIN_R);
-    return { id: name, tier: tiers[name], interaction: w, r };
+    const isExtra = EXTRA_ASPECTS.hasOwnProperty(name);
+    const node = { id: name, tier: tiers[name], interaction: w, r, isExtra, mod: isExtra ? EXTRA_ASPECTS[name].mod : null };
+    const saved = treeNodePositions.get(name);
+    if(saved){ node.x = saved.x; node.y = saved.y; }
+    return node;
   });
   const links = [];
-  for(const [name, comps] of Object.entries(ASPECTS)){
+  for(const [name, comps] of Object.entries(combinedAspects)){
     if(!comps) continue;
     // La flecha va desde cada componente hacia el aspecto que forman
     // (ej: Aer → Motus, Ordo → Motus), mostrando "esto se combina en aquello".
     links.push({ source: comps[0], target: name });
     links.push({ source: comps[1], target: name });
   }
+
+  // Los links de `links` (usados para dibujar) apuntan a los aspectos
+  // por nombre; los resolvemos acá mismo a los objetos-nodo reales para
+  // que d.source/d.target tengan siempre x,y actualizados, sin depender
+  // de que d3.forceLink los resuelva (eso solo pasa con physicsLinks).
+  const nodesById = new Map(nodes.map(n => [n.id, n]));
+  links.forEach(l => {
+    l.source = nodesById.get(l.source);
+    l.target = nodesById.get(l.target);
+  });
+
+  // Cada flecha tiene un nodo "joint" invisible en su punto medio que
+  // participa de la simulación de físicas y sirve de punto de control
+  // para dibujarla como curva (así queda curva y no una línea recta,
+  // sin que el usuario tenga que moverlo a mano). La clave del joint
+  // se arma con los nombres de los aspectos que conecta, para poder
+  // recuperar su posición guardada aunque cambie el orden de los links.
+  const jointNodes = links.map(l => {
+    const jid = `joint:${l.source.id}->${l.target.id}`;
+    const node = { id: jid, isJoint: true };
+    const saved = treeNodePositions.get(jid);
+    if(saved){ node.x = saved.x; node.y = saved.y; }
+    return node;
+  });
+  links.forEach((l, i) => { l.joint = jointNodes[i]; });
+
+  const physicsLinks = [];
+  links.forEach((l, i) => {
+    physicsLinks.push({ source: l.source.id, target: jointNodes[i].id, half: true });
+    physicsLinks.push({ source: jointNodes[i].id, target: l.target.id, half: true });
+  });
+
+  const allSimNodes = nodes.concat(jointNodes);
 
   const svg = d3.select(container).append('svg')
     .attr('viewBox', `0 0 ${width} ${height}`)
@@ -535,14 +664,22 @@ function renderTreeGraph(){
     .attr('d', 'M 0 0 L 10 5 L 0 10 z')
     .attr('fill', '#8a7ca8');
 
-  const linkSel = svg.append('g')
-    .selectAll('line')
+  const pathSel = svg.append('g')
+    .selectAll('path')
     .data(links)
-    .join('line')
+    .join('path')
+    .attr('fill', 'none')
     .attr('stroke', '#8a7ca8')
     .attr('stroke-width', 1.6)
     .attr('opacity', 0.65)
     .attr('marker-end', 'url(#arrowhead)');
+
+  const jointSel = svg.append('g')
+    .selectAll('circle')
+    .data(jointNodes)
+    .join('circle')
+    .attr('r', 6)
+    .attr('class', 'joint-handle');
 
   const nodeSel = svg.append('g')
     .selectAll('g')
@@ -550,11 +687,23 @@ function renderTreeGraph(){
     .join('g')
     .style('cursor', 'grab');
 
+  function fillColor(d){
+    if(d.isExtra) return '#1c2f36';
+    return d.tier === 0 ? '#332a49' : '#241d33';
+  }
+  function strokeColor(d){
+    if(d.isExtra) return '#5ab0c9';
+    return d.tier === 0 ? '#c9a227' : '#4a3d63';
+  }
+  function strokeWidth(d){
+    return (d.tier === 0 || d.isExtra) ? 2.5 : 1.5;
+  }
+
   nodeSel.append('circle')
     .attr('r', d => d.r)
-    .attr('fill', d => d.tier === 0 ? '#332a49' : '#241d33')
-    .attr('stroke', d => d.tier === 0 ? '#c9a227' : '#4a3d63')
-    .attr('stroke-width', d => d.tier === 0 ? 2.5 : 1.5);
+    .attr('fill', fillColor)
+    .attr('stroke', strokeColor)
+    .attr('stroke-width', strokeWidth);
 
   nodeSel.append('image')
     .attr('href', d => iconPath(d.id))
@@ -574,33 +723,67 @@ function renderTreeGraph(){
     .attr('font-family', "'JetBrains Mono', monospace")
     .style('pointer-events', 'none');
 
-  const simulation = d3.forceSimulation(nodes)
-    .force('link', d3.forceLink(links).id(d => d.id).distance(48).strength(0.75))
-    .force('charge', d3.forceManyBody().strength(-260))
-    .force('collide', d3.forceCollide(d => d.r + 10))
-    .force('center', d3.forceCenter(width/2, height/2))
-    .force('x', d3.forceX(width/2).strength(0.03))
-    .force('y', d3.forceY(height/2).strength(0.03));
+  // ---- Selección de aspecto: muestra el detalle de composición ----
+  let selectedId = null;
 
-  function nodeRadius(d){ return d.r; }
+  function clearSelection(){
+    selectedId = null;
+    nodeSel.select('circle')
+      .attr('stroke', strokeColor)
+      .attr('stroke-width', strokeWidth);
+    pathSel.attr('opacity', 0.65);
+    if(infoPanel){ infoPanel.classList.add('hidden'); infoPanel.innerHTML = ''; }
+  }
+
+  function applySelection(d){
+    selectedId = d.id;
+    nodeSel.select('circle')
+      .attr('stroke', n => n.id === d.id ? '#e0bc4a' : strokeColor(n))
+      .attr('stroke-width', n => n.id === d.id ? 3.5 : strokeWidth(n));
+    pathSel.attr('opacity', l => (l.source.id === d.id || l.target.id === d.id) ? 1 : 0.18);
+
+    if(infoPanel){
+      const breakdown = computePrimalBreakdown(d.id, combinedAspects);
+      const parts = Object.entries(breakdown).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+      const breakdownStr = parts.map(([n, c]) => `${c} ${n}`).join(', ');
+      const modLine = d.isExtra ? `<div class="meta">Aspecto de mod: ${d.mod}</div>` : '';
+      infoPanel.innerHTML = `
+        <div class="title"><img src="${iconPath(d.id)}" alt="" onerror="this.style.display='none'">${d.id}</div>
+        <div class="breakdown">${breakdownStr}</div>
+        <div class="meta">Nivel ${d.tier} · Complejidad ${complexity[d.id]}</div>
+        ${modLine}
+      `;
+      infoPanel.classList.remove('hidden');
+    }
+  }
+
+  nodeSel.on('click', function(event, d){
+    event.stopPropagation();
+    if(selectedId === d.id){ clearSelection(); return; }
+    applySelection(d);
+  });
+  svg.on('click', () => clearSelection());
+
+  const simulation = d3.forceSimulation(allSimNodes)
+    .force('link', d3.forceLink(physicsLinks).id(d => d.id).distance(4).strength(0.99))
+    .force('charge', d3.forceManyBody().strength(d => d.isJoint ? -15 : -260))
+    .force('collide', d3.forceCollide(d => d.isJoint ? 3 : d.r + 10))
+    .force('center', d3.forceCenter(width/2, height/2))
+    .force('x', d3.forceX(width/2).strength(d => d.isJoint ? 0.015 : 0.03))
+    .force('y', d3.forceY(height/2).strength(d => d.isJoint ? 0.015 : 0.03));
 
   simulation.on('tick', () => {
-    for(const n of nodes){
+    for(const n of allSimNodes){
       n.x = Math.max(pad, Math.min(width - pad, n.x));
       n.y = Math.max(pad, Math.min(height - pad, n.y));
     }
-    linkSel.each(function(d){
-      const dx = d.target.x - d.source.x;
-      const dy = d.target.y - d.source.y;
-      const dist = Math.sqrt(dx*dx + dy*dy) || 1;
-      const ux = dx / dist, uy = dy / dist;
-      const rS = nodeRadius(d.source), rT = nodeRadius(d.target);
-      d3.select(this)
-        .attr('x1', d.source.x + ux*rS)
-        .attr('y1', d.source.y + uy*rS)
-        .attr('x2', d.target.x - ux*(rT + 3))
-        .attr('y2', d.target.y - uy*(rT + 3));
+    pathSel.attr('d', d => {
+      const rS = d.source.r, rT = d.target.r + 3;
+      const [sx, sy] = trimTowards(d.source.x, d.source.y, d.joint.x, d.joint.y, rS);
+      const [ex, ey] = trimTowards(d.target.x, d.target.y, d.joint.x, d.joint.y, rT);
+      return `M ${sx},${sy} Q ${d.joint.x},${d.joint.y} ${ex},${ey}`;
     });
+    jointSel.attr('cx', d => d.x).attr('cy', d => d.y);
     nodeSel.attr('transform', d => `translate(${d.x},${d.y})`);
   });
 
@@ -617,7 +800,10 @@ function renderTreeGraph(){
     d.fx = null; d.fy = null;
     d3.select(this).style('cursor', 'grab');
   }
-  nodeSel.call(d3.drag().on('start', dragstarted).on('drag', dragged).on('end', dragended));
+  const dragBehavior = d3.drag().on('start', dragstarted).on('drag', dragged).on('end', dragended);
+  nodeSel.call(dragBehavior);
+  // Los joints NO son arrastrables ni clickeables a propósito: son solo
+  // guías visuales de la física, no un control manual.
 
   treeSimulation = simulation;
 }
@@ -1013,6 +1199,9 @@ function activateTab(name){
   } else if(treeSimulation){
     // Se deja de renderizar el árbol al salir de la pestaña, para no
     // gastar ciclos de la simulación de fuerzas mientras no se ve.
+    // Antes de soltarla, guardamos dónde quedó cada nodo para poder
+    // retomar exactamente desde ahí la próxima vez que se abra.
+    for(const n of treeSimulation.nodes()) treeNodePositions.set(n.id, { x: n.x, y: n.y });
     treeSimulation.stop();
     treeSimulation = null;
   }
@@ -1022,6 +1211,12 @@ document.getElementById('tabsBar').addEventListener('click', (ev) => {
   const btn = ev.target.closest('.tab-btn');
   if(!btn) return;
   activateTab(btn.getAttribute('data-tab'));
+});
+
+document.querySelectorAll('.mod-checkbox').forEach(cb => {
+  cb.addEventListener('change', () => {
+    if(!tabPanels.tree.classList.contains('hidden')) renderTreeGraph();
+  });
 });
 
 buildAspectMenu();
