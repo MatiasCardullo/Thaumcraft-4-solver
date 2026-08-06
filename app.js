@@ -292,14 +292,19 @@ function buildTreeStartingWith(cellsMap, terminals, trulyAvailable, t1, t2){
       .sort((x,y) => x.d - y.d)
       .slice(0, MAX_ATTACH_CANDIDATES);
 
-    let connected = false;
+    let best = null;
     for(const cand of candidates){
       const res = tryConnectCells(trulyAvailable, occupied, [t.q,t.r], t.aspect, [cand.q,cand.r], cand.aspect);
       if(res){
-        addPathToTree(t, { q: cand.q, r: cand.r, aspect: cand.aspect }, res);
-        connected = true;
-        break;
+        const newCells = res.path.length - 2; // celdas intermedias nuevas que aporta este candidato
+        if(!best || newCells < best.newCells) best = { cand, res, newCells };
       }
+    }
+
+    let connected = false;
+    if(best){
+      addPathToTree(t, { q: best.cand.q, r: best.cand.r, aspect: best.cand.aspect }, best.res);
+      connected = true;
     }
 
     if(!connected){
@@ -311,10 +316,90 @@ function buildTreeStartingWith(cellsMap, terminals, trulyAvailable, t1, t2){
     }
   }
 
+  // -------------------------------------------------------------------
+  // Pasada de "atajos": el armado de arriba es voraz y depende del
+  // orden en que se van sumando los aspectos, así que puede pasar que
+  // dos ramas terminen corriendo cerca una de la otra sin enterarse.
+  // Acá revisamos, para cada rama que no tenga nada colgando de ella,
+  // si conectarla a algún otro nodo del árbol (en vez de a su punto de
+  // anclaje original) usa menos celdas nuevas; si es así, la reconectamos.
+  relaxTree(cellsMap, trulyAvailable, edges, treeNodes, occupied);
+
   const intermediateEntries = [...treeNodes.entries()].filter(([ck]) => cellsMap.get(ck).state !== 'fixed');
   const cellsUsed = intermediateEntries.length;
   const complexityUsed = intermediateEntries.reduce((sum, [,asp]) => sum + (ASPECT_COMPLEXITY[asp] || 0), 0);
   return { edges, assignment: new Map(treeNodes), warnings, cellsUsed, complexityUsed };
+}
+
+// Intenta acortar un árbol ya armado buscando, para cada rama "hoja"
+// (ninguna otra rama cuelga de sus celdas intermedias), un punto de
+// anclaje alternativo en el resto del árbol que la conecte con menos
+// celdas nuevas que su punto de anclaje actual. Si lo encuentra,
+// reemplaza esa rama por el atajo. Corre unas pocas rondas por si un
+// atajo habilita a su vez otro (por ejemplo, tras acortar una rama, la
+// siguiente puede engancharse a alguna de sus celdas nuevas).
+function relaxTree(cellsMap, trulyAvailable, edges, treeNodes, occupied){
+  const MAX_ROUNDS = 2;
+  const MAX_RELAX_CANDIDATES = 10;
+
+  for(let round = 0; round < MAX_ROUNDS; round++){
+    let improvedAny = false;
+
+    for(let i = 1; i < edges.length; i++){
+      const edge = edges[i];
+      const t = edge.a; // el terminal que se sumó al árbol con esta rama
+      const ownedCoords = edge.path.slice(1, -1).map(c => key(c)); // celdas propias de esta rama
+      if(ownedCoords.length === 0) continue; // ya conecta directo, no hay nada que acortar
+
+      // Si alguna otra rama usa una celda de esta como su punto de
+      // anclaje, esta rama no es una "hoja": no la tocamos, porque
+      // acortarla podría dejar colgada a la otra.
+      const anchoredCoords = new Set(edges.filter((_, j) => j !== i).map(e => key([e.b.q, e.b.r])));
+      const isLeaf = !ownedCoords.some(ck => anchoredCoords.has(ck));
+      if(!isLeaf) continue;
+
+      // Liberamos temporalmente las celdas propias de esta rama para
+      // que el nuevo intento pueda pasar por ellas si le conviene.
+      const occupiedWithoutOwn = new Set(occupied);
+      ownedCoords.forEach(ck => occupiedWithoutOwn.delete(ck));
+
+      const ownedSet = new Set(ownedCoords);
+      const tKey = key([t.q, t.r]);
+      const candidates = [...treeNodes.entries()]
+        .filter(([ck]) => !ownedSet.has(ck) && ck !== tKey)
+        .map(([ck, asp]) => { const [q, r] = ck.split(',').map(Number); return { q, r, aspect: asp, d: hexDistance([t.q,t.r],[q,r]) }; })
+        .sort((x, y) => x.d - y.d)
+        .slice(0, MAX_RELAX_CANDIDATES);
+
+      const currentNewCells = ownedCoords.length;
+      let best = null;
+      for(const cand of candidates){
+        if(cand.q === edge.b.q && cand.r === edge.b.r) continue; // mismo destino que ya tiene
+        const res = tryConnectCells(trulyAvailable, occupiedWithoutOwn, [t.q,t.r], t.aspect, [cand.q,cand.r], cand.aspect);
+        if(res){
+          const newCells = res.path.length - 2;
+          if(newCells < currentNewCells && (!best || newCells < best.newCells)){
+            best = { cand, res, newCells };
+          }
+        }
+      }
+
+      if(best){
+        ownedCoords.forEach(ck => { occupied.delete(ck); treeNodes.delete(ck); });
+        edges[i] = { a: t, b: { q: best.cand.q, r: best.cand.r, aspect: best.cand.aspect }, path: best.res.path, chain: best.res.chain };
+        best.res.path.forEach((coord, idx) => {
+          const ck = key(coord);
+          occupied.add(ck);
+          if(cellsMap.get(ck).state !== 'fixed'){
+            treeNodes.set(ck, best.res.chain[idx]);
+          }
+        });
+        improvedAny = true;
+      }
+    }
+
+    if(!improvedAny) break;
+  }
 }
 
 // Genera varias soluciones candidatas —una por cada par inicial posible
