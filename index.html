@@ -25,7 +25,6 @@
   <div class="modal-panel">
     <button class="modal-close" id="closeTreeBtn">✕</button>
     <h2>Árbol de aspectos</h2>
-    <p class="sub">Los aspectos primarios están en el centro; los compuestos se alejan según cuántas combinaciones necesitan.</p>
     <div class="modal-body" id="treeMapContainer"></div>
   </div>
 </div>
@@ -158,6 +157,39 @@ function buildGraph(aspects){
   return g;
 }
 const ASPECT_GRAPH = buildGraph(ASPECTS);
+
+// Peso de complejidad: los 6 aspectos primarios valen 1; cada aspecto
+// compuesto suma 1 + la complejidad de sus dos componentes. Así un
+// aspecto armado a partir de compuestos ya complejos pesa mucho más
+// que uno armado directamente de primarios.
+function computeAspectComplexity(){
+  const complexity = {};
+  function getComplexity(name){
+    if(complexity[name] !== undefined) return complexity[name];
+    const comps = ASPECTS[name];
+    if(!comps){ complexity[name] = 1; return 1; }
+    const c = 1 + getComplexity(comps[0]) + getComplexity(comps[1]);
+    complexity[name] = c;
+    return c;
+  }
+  Object.keys(ASPECTS).forEach(getComplexity);
+  return complexity;
+}
+const ASPECT_COMPLEXITY = computeAspectComplexity();
+
+// Peso de interacción: en cuántas combinaciones distintas se usa cada
+// aspecto como componente de otro aspecto.
+function computeAspectInteraction(){
+  const interaction = {};
+  Object.keys(ASPECTS).forEach(name => interaction[name] = 0);
+  for(const comps of Object.values(ASPECTS)){
+    if(!comps) continue;
+    interaction[comps[0]] = (interaction[comps[0]] || 0) + 1;
+    interaction[comps[1]] = (interaction[comps[1]] || 0) + 1;
+  }
+  return interaction;
+}
+const ASPECT_INTERACTION = computeAspectInteraction();
 
 function shortestAspectPath(start, end){
   if(start===end) return [start];
@@ -372,8 +404,10 @@ function buildTreeStartingWith(cellsMap, terminals, trulyAvailable, t1, t2){
     }
   }
 
-  const cellsUsed = [...treeNodes.keys()].filter(ck => cellsMap.get(ck).state !== 'fixed').length;
-  return { edges, assignment: new Map(treeNodes), warnings, cellsUsed };
+  const intermediateEntries = [...treeNodes.entries()].filter(([ck]) => cellsMap.get(ck).state !== 'fixed');
+  const cellsUsed = intermediateEntries.length;
+  const complexityUsed = intermediateEntries.reduce((sum, [,asp]) => sum + (ASPECT_COMPLEXITY[asp] || 0), 0);
+  return { edges, assignment: new Map(treeNodes), warnings, cellsUsed, complexityUsed };
 }
 
 // Genera varias soluciones candidatas —una por cada par inicial posible
@@ -383,7 +417,7 @@ function buildTreeStartingWith(cellsMap, terminals, trulyAvailable, t1, t2){
 function solveBoard(cells){
   const terminals = [...cells.values()].filter(c => c.state==='fixed');
   if(terminals.length < 2){
-    return [{ edges: [], assignment: new Map(), warnings: ['Fijá al menos 2 aspectos en el tablero.'], cellsUsed: 0 }];
+    return [{ edges: [], assignment: new Map(), warnings: ['Fijá al menos 2 aspectos en el tablero.'], cellsUsed: 0, complexityUsed: 0 }];
   }
   const trulyAvailable = new Set([...cells.values()].filter(c=>c.state!=='blocked').map(c=>key([c.q,c.r])));
 
@@ -405,12 +439,36 @@ function solveBoard(cells){
     unique.push(r);
   }
 
-  unique.sort((a,b) => {
+  // Quita también soluciones que conectan los mismos aspectos con la
+  // misma cadena de aspectos intermedios, pero por un camino físico
+  // distinto en el tablero (ej: un resultado bordea el hueco por el
+  // hexágono de arriba y otro por el de abajo).
+  function edgeFingerprint(e){
+    const aKey = `${e.a.q},${e.a.r}`;
+    const bKey = `${e.b.q},${e.b.r}`;
+    if(aKey <= bKey) return aKey+'>'+bKey+':'+e.chain.join('>');
+    return bKey+'>'+aKey+':'+[...e.chain].reverse().join('>');
+  }
+  const seenStructural = new Set();
+  const structurallyUnique = [];
+  for(const r of unique){
+    const sfp = r.edges.map(edgeFingerprint).sort().join(';') + '#' + r.warnings.length;
+    if(seenStructural.has(sfp)) continue;
+    seenStructural.add(sfp);
+    structurallyUnique.push(r);
+  }
+
+  // Ranking: primero menos advertencias, después menos celdas
+  // intermedias usadas y, a igualdad de celdas, menos peso de
+  // complejidad total de los aspectos intermedios asignados (preferir
+  // rutas que usan aspectos más simples de conseguir).
+  structurallyUnique.sort((a,b) => {
     if(a.warnings.length !== b.warnings.length) return a.warnings.length - b.warnings.length;
-    return a.cellsUsed - b.cellsUsed;
+    if(a.cellsUsed !== b.cellsUsed) return a.cellsUsed - b.cellsUsed;
+    return a.complexityUsed - b.complexityUsed;
   });
 
-  return unique.slice(0, 8);
+  return structurallyUnique.slice(0, 8);
 }
 
 // Ruta a los íconos SVG de cada aspecto. Colocá los archivos en una
@@ -849,8 +907,9 @@ function renderResults(){
   if(solutions.length > 1){
     nav.classList.remove('hidden');
     const n = solution.cellsUsed;
+    const cx = solution.complexityUsed;
     document.getElementById('resultNavLabel').textContent =
-      `Resultado ${currentSolutionIndex+1} de ${solutions.length} · ${n} celda${n===1?'':'s'} intermedia${n===1?'':'s'}`;
+      `Resultado ${currentSolutionIndex+1} de ${solutions.length} · ${n} celda${n===1?'':'s'} intermedia${n===1?'':'s'} · complejidad ${cx}`;
   } else {
     nav.classList.add('hidden');
   }
