@@ -389,103 +389,48 @@ svg {
     opacity: 1;
 }
 
-.corner-btn {
-    position: fixed;
-    top: 20px;
-    right: 20px;
-    z-index: 50;
-    width: 42px;
-    height: 42px;
-    border-radius: 50%;
-    background: var(--panel-2);
-    border: 1px solid var(--line);
-    color: var(--gold-bright);
-    font-size: 18px;
+.tabs {
     display: flex;
-    align-items: center;
+    gap: 6px;
     justify-content: center;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 22px;
+}
+
+.tab-btn {
+    background: transparent;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    color: var(--muted);
+    font-family: 'Cinzel', serif;
+    font-size: 13px;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    padding: 10px 16px;
     cursor: pointer;
 }
 
-.corner-btn:hover {
-    border-color: var(--gold);
-}
-
-.corner-btn::after {
-    content: attr(data-tooltip);
-    position: absolute;
-    top: 50%;
-    right: 115%;
-    transform: translateY(-50%);
-    background: var(--panel-2);
+.tab-btn:hover {
     color: var(--vellum);
-    border: 1px solid var(--line);
-    padding: 6px 10px;
-    border-radius: 6px;
-    font-family: 'Inter', sans-serif;
-    font-size: 11.5px;
-    white-space: nowrap;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity .15s ease;
 }
 
-.corner-btn:hover::after {
-    opacity: 1;
-}
-
-.modal-overlay {
-    position: fixed;
-    inset: 0;
-    background: rgba(10, 7, 16, 0.72);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 60;
-    padding: 24px;
-}
-
-.modal-panel {
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    padding: 20px;
-    max-width: 92vw;
-    max-height: 90vh;
-    overflow: auto;
-    position: relative;
-}
-
-.modal-panel h2 {
-    font-family: 'Cinzel', serif;
-    font-size: 18px;
+.tab-btn.active {
     color: var(--gold-bright);
-    margin: 0 0 4px;
-    text-align: center;
+    border-bottom-color: var(--gold);
 }
 
-.modal-panel .sub {
-    text-align: center;
-    color: var(--muted);
-    font-size: 12px;
-    margin: 0 0 14px;
+.tab-btn:focus {
+    outline: 2px solid var(--gold);
+    outline-offset: -2px;
 }
 
-.modal-close {
-    text-align: center;
-    position: absolute;
-    top: 14px;
-    right: 14px;
-    width: 30px;
-    height: 30px;
-    padding: 0;
-    border-radius: 50%;
-    background: var(--ink);
+.tab-panel.hidden {
+    display: none !important;
 }
 
-.modal-body {
-    display: flex;
-    justify-content: center;
+#tab-tree .stage {
+    min-height: 420px;
 }
 
 .stage-wrap {
