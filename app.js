@@ -99,7 +99,7 @@ function buildGraph(aspects){
   }
   return g;
 }
-const ASPECT_GRAPH = buildGraph(ASPECTS);
+let ASPECT_GRAPH = buildGraph(ASPECTS);
 
 // Peso de complejidad: los 6 aspectos primarios valen 1; cada aspecto
 // compuesto suma 1 + la complejidad de sus dos componentes. Así un
@@ -119,12 +119,10 @@ function computeAspectComplexity(aspectsDict){
   Object.keys(aspectsDict).forEach(getComplexity);
   return complexity;
 }
-const ASPECT_COMPLEXITY = computeAspectComplexity();
+let ASPECT_COMPLEXITY = computeAspectComplexity();
 
 // Peso de interacción: en cuántas combinaciones distintas se usa cada
-// aspecto como componente de otro aspecto (ej: Aer entra en varias
-// recetas, Permutatio no entra en ninguna). Por ahora solo se calcula;
-// todavía no se usa en el solver ni en el ranking.
+// aspecto como componente de otro aspecto.
 function computeAspectInteraction(aspectsDict){
   aspectsDict = aspectsDict || ASPECTS;
   const interaction = {};
@@ -506,7 +504,6 @@ function solveBoard(cells){
 
 // Ruta a los íconos SVG de cada aspecto. Colocá los archivos en una
 // carpeta "aspects" junto a este HTML, nombrados igual que el aspecto
-// (ej: aspects/Aer.svg, aspects/Ignis.svg, aspects/Praecantatio.svg).
 function iconPath(name){
   return `aspects/${name}.svg`;
 }
@@ -556,6 +553,19 @@ function buildCombinedAspects(enabledMods){
   return combined;
 }
 
+// Diccionario de aspectos "activo" en este momento (base + los mods
+// tildados), usado por el resolvedor: la lista de aspectos para fijar
+// en el tablero y el grafo de conexiones del solver. Se recalcula cada
+// vez que se tilda/destilda un checkbox de mod.
+let activeAspectsDict = ASPECTS;
+
+function refreshActiveAspects(){
+  activeAspectsDict = buildCombinedAspects(getEnabledMods());
+  ASPECT_GRAPH = buildGraph(activeAspectsDict);
+  ASPECT_COMPLEXITY = computeAspectComplexity(activeAspectsDict);
+  return activeAspectsDict;
+}
+
 // Corta un segmento que va de (x0,y0) hacia (x1,y1) a una distancia `r`
 // del punto de partida, siguiendo esa misma dirección. Se usa para que
 // las curvas no arranquen/terminen debajo del círculo de cada aspecto.
@@ -587,9 +597,20 @@ function renderTreeGraph(){
   const tiers = computeAspectTiers(combinedAspects);
   const complexity = computeAspectComplexity(combinedAspects);
   const interaction = computeAspectInteraction(combinedAspects);
-  const width  = Math.min(window.innerWidth * 0.82, 780);
-  const height = Math.min(window.innerHeight * 0.72, 620);
   const pad = 26;
+
+  // El "viewBox" es lo que se ve en pantalla al abrir la pestaña; el
+  // "mundo" es el lienzo real donde vive la simulación de físicas,
+  // bastante más grande para que los aspectos no choquen contra el
+  // borde. Con el zoom/pan de más abajo se puede navegar todo el mundo
+  // aunque no entre entero en la ventana.
+  // Medimos el div contenedor real (menos su padding) para que el <svg>
+  // lo llene exacto y no se vea un cuadrado más chico flotando adentro.
+  const containerStyle = getComputedStyle(container);
+  const padX = parseFloat(containerStyle.paddingLeft || 0) + parseFloat(containerStyle.paddingRight || 0);
+  const padY = parseFloat(containerStyle.paddingTop || 0) + parseFloat(containerStyle.paddingBottom || 0);
+  const viewWidth  = Math.max(320, Math.round(container.clientWidth - padX) || 700);
+  const viewHeight = Math.max(320, Math.round(container.clientHeight - padY) || 520);
 
   // El tamaño del círculo de cada aspecto refleja su peso de
   // interacción: en cuántas combinaciones distintas se usa como
@@ -606,6 +627,12 @@ function renderTreeGraph(){
     if(saved){ node.x = saved.x; node.y = saved.y; }
     return node;
   });
+
+  // El mundo crece con la cantidad de aspectos que haya que acomodar
+  // (más grande si se tildan mods), para que siempre haya lugar de sobra.
+  const worldWidth  = Math.max(1200, nodes.length * 22);
+  const worldHeight = Math.max(850, nodes.length * 16);
+
   const links = [];
   for(const [name, comps] of Object.entries(combinedAspects)){
     if(!comps) continue;
@@ -649,10 +676,15 @@ function renderTreeGraph(){
   const allSimNodes = nodes.concat(jointNodes);
 
   const svg = d3.select(container).append('svg')
-    .attr('viewBox', `0 0 ${width} ${height}`)
-    .attr('width', width).attr('height', height);
+    .attr('viewBox', `0 0 ${viewWidth} ${viewHeight}`)
+    .attr('width', viewWidth).attr('height', viewHeight);
 
-  svg.append('defs').append('marker')
+  // Todo el contenido va adentro de este <g> para poder moverlo/escalarlo
+  // en conjunto con el pan y el zoom (rueda del mouse, pellizco táctil,
+  // o arrastrando el fondo vacío del gráfico).
+  const zoomLayer = svg.append('g').attr('class', 'zoom-layer');
+
+  zoomLayer.append('defs').append('marker')
     .attr('id', 'arrowhead')
     .attr('viewBox', '0 0 10 10')
     .attr('refX', 8.5)
@@ -664,7 +696,7 @@ function renderTreeGraph(){
     .attr('d', 'M 0 0 L 10 5 L 0 10 z')
     .attr('fill', '#8a7ca8');
 
-  const pathSel = svg.append('g')
+  const pathSel = zoomLayer.append('g')
     .selectAll('path')
     .data(links)
     .join('path')
@@ -674,14 +706,14 @@ function renderTreeGraph(){
     .attr('opacity', 0.65)
     .attr('marker-end', 'url(#arrowhead)');
 
-  const jointSel = svg.append('g')
+  const jointSel = zoomLayer.append('g')
     .selectAll('circle')
     .data(jointNodes)
     .join('circle')
     .attr('r', 6)
     .attr('class', 'joint-handle');
 
-  const nodeSel = svg.append('g')
+  const nodeSel = zoomLayer.append('g')
     .selectAll('g')
     .data(nodes)
     .join('g')
@@ -768,14 +800,14 @@ function renderTreeGraph(){
     .force('link', d3.forceLink(physicsLinks).id(d => d.id).distance(4).strength(0.99))
     .force('charge', d3.forceManyBody().strength(d => d.isJoint ? -15 : -260))
     .force('collide', d3.forceCollide(d => d.isJoint ? 3 : d.r + 10))
-    .force('center', d3.forceCenter(width/2, height/2))
-    .force('x', d3.forceX(width/2).strength(d => d.isJoint ? 0.015 : 0.03))
-    .force('y', d3.forceY(height/2).strength(d => d.isJoint ? 0.015 : 0.03));
+    .force('center', d3.forceCenter(worldWidth/2, worldHeight/2))
+    .force('x', d3.forceX(worldWidth/2).strength(d => d.isJoint ? 0.015 : 0.03))
+    .force('y', d3.forceY(worldHeight/2).strength(d => d.isJoint ? 0.015 : 0.03));
 
   simulation.on('tick', () => {
     for(const n of allSimNodes){
-      n.x = Math.max(pad, Math.min(width - pad, n.x));
-      n.y = Math.max(pad, Math.min(height - pad, n.y));
+      n.x = Math.max(pad, Math.min(worldWidth - pad, n.x));
+      n.y = Math.max(pad, Math.min(worldHeight - pad, n.y));
     }
     pathSel.attr('d', d => {
       const rS = d.source.r, rT = d.target.r + 3;
@@ -805,6 +837,27 @@ function renderTreeGraph(){
   // Los joints NO son arrastrables ni clickeables a propósito: son solo
   // guías visuales de la física, no un control manual.
 
+  // ---- Pan y zoom del lienzo ----
+  // Al arrastrar el fondo vacío se mueve la vista; con la rueda del mouse
+  // o pellizcando (táctil) se hace zoom. Como el drag de los aspectos
+  // está atado directamente a cada nodo, d3 lo prioriza por sobre el
+  // pan del fondo, así que ambos gestos conviven sin pisarse.
+  const zoom = d3.zoom()
+    .scaleExtent([0.35, 3.5])
+    .translateExtent([[-worldWidth*0.2, -worldHeight*0.2], [worldWidth*1.2, worldHeight*1.2]])
+    .on('zoom', (event) => {
+      zoomLayer.attr('transform', event.transform);
+    });
+  svg.call(zoom);
+
+  // Vista inicial: encuadra todo el "mundo" dentro de lo visible, con un
+  // margen chico, para que al abrir la pestaña se vea el gráfico entero.
+  const fitScale = Math.min(viewWidth / worldWidth, viewHeight / worldHeight) * 0.94;
+  const fitTransform = d3.zoomIdentity
+    .translate((viewWidth - worldWidth * fitScale) / 2, (viewHeight - worldHeight * fitScale) / 2)
+    .scale(fitScale);
+  svg.call(zoom.transform, fitTransform);
+
   treeSimulation = simulation;
 }
 
@@ -812,8 +865,6 @@ function renderTreeGraph(){
 // ESTADO Y RENDER
 // =====================================================================
 let cells = new Map();
-let mode = 'aspect';
-let selectedAspect = Object.keys(ASPECTS)[0];
 let solutions = [];
 let currentSolutionIndex = 0;
 let solution = null;
@@ -932,120 +983,164 @@ function renderBoard(){
   svg += '</g></svg>';
 
   stage.innerHTML = svg;
-  attachCellInteractions(cx0, cy0);
+  attachCellInteractions();
 }
 
-function findCellAtPoint(px, py, cx0, cy0){
-  let best = null, bestDist = Infinity;
-  for(const c of cells.values()){
-    const [x,y] = hexToPixel(c.q, c.r);
-    const [rx,ry] = rotateAroundCenter(x+cx0, y+cy0, cx0, cy0, rotation);
-    const d = Math.hypot(px-rx, py-ry);
-    if(d < bestDist){ bestDist = d; best = c; }
+// Arrastre unificado de un aspecto: puede arrancar desde un ítem de la
+// lista (sin `sourceKey`) o desde una celda ya fija del tablero (pasando
+// su `sourceKey`, para poder moverla o soltarla en el tacho). El
+// fantasma que sigue al puntero es un <div> en position:fixed sobre
+// todo el documento —no un elemento dentro del <svg>— así nunca se
+// corta contra el borde del tablero, sea cual sea el destino.
+function beginAspectDrag(aspect, startX, startY, opts){
+  opts = opts || {};
+  const sourceKey = opts.sourceKey || null;
+  const trashEl = document.getElementById('trashZone');
+  let started = false;
+  let ghost = null;
+  let hoverEl = null;
+  let overTrash = false;
+
+  function setHover(el){
+    if(hoverEl === el) return;
+    if(hoverEl) hoverEl.classList.remove('cell-drop-hover');
+    hoverEl = el;
+    if(hoverEl) hoverEl.classList.add('cell-drop-hover');
   }
-  return bestDist <= SIZE*1.05 ? best : null;
+
+  function cellUnderPoint(x, y){
+    const el = document.elementFromPoint(x, y);
+    const cellEl = el && el.closest ? el.closest('.cell') : null;
+    if(!cellEl) return null;
+    const k = cellEl.getAttribute('data-key');
+    const c = cells.get(k);
+    if(!c) return null;
+    return { el: cellEl, key: k, cell: c };
+  }
+
+  function isOverTrash(x, y){
+    if(!trashEl) return false;
+    const r = trashEl.getBoundingClientRect();
+    return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  }
+
+  function onMove(e){
+    if(!started){
+      // Umbral chico antes de considerar que arrancó un arrastre, así
+      // un simple clic no dispara nada.
+      if(Math.hypot(e.clientX - startX, e.clientY - startY) < 4) return;
+      started = true;
+      ghost = document.createElement('div');
+      ghost.className = 'aspect-drag-ghost';
+      ghost.innerHTML = `<img src="${iconPath(aspect)}" alt="" onerror="this.onerror=null">`;
+      document.body.appendChild(ghost);
+      if(sourceKey){
+        const sourceEl = document.querySelector(`.cell[data-key="${sourceKey}"]`);
+        if(sourceEl) sourceEl.classList.add('dragging');
+      }
+      if(trashEl) trashEl.classList.add('drag-active');
+    }
+    ghost.style.left = e.clientX + 'px';
+    ghost.style.top = e.clientY + 'px';
+
+    const nowOverTrash = isOverTrash(e.clientX, e.clientY);
+    if(nowOverTrash !== overTrash){
+      overTrash = nowOverTrash;
+      if(trashEl) trashEl.classList.toggle('drag-hover', overTrash);
+    }
+    if(overTrash){
+      setHover(null);
+    } else {
+      const hit = cellUnderPoint(e.clientX, e.clientY);
+      const valid = hit && hit.key !== sourceKey && hit.cell.state !== 'blocked';
+      setHover(valid ? hit.el : null);
+    }
+  }
+
+  function onUp(e){
+    document.removeEventListener('pointermove', onMove);
+    document.removeEventListener('pointerup', onUp);
+    setHover(null);
+    if(ghost) ghost.remove();
+    if(sourceKey){
+      const sourceEl = document.querySelector(`.cell[data-key="${sourceKey}"]`);
+      if(sourceEl) sourceEl.classList.remove('dragging');
+    }
+    if(trashEl) trashEl.classList.remove('drag-active', 'drag-hover');
+    if(!started) return; // fue un clic, no un arrastre
+
+    if(isOverTrash(e.clientX, e.clientY)){
+      if(sourceKey){
+        const sourceCell = cells.get(sourceKey);
+        if(sourceCell){
+          sourceCell.state = 'empty';
+          sourceCell.aspect = null;
+          clearSolutions();
+          renderBoard();
+          renderResults();
+        }
+      }
+      return;
+    }
+
+    const hit = cellUnderPoint(e.clientX, e.clientY);
+    if(!hit || hit.key === sourceKey || hit.cell.state === 'blocked') return;
+
+    if(sourceKey){
+      const sourceCell = cells.get(sourceKey);
+      if(!sourceCell) return;
+      if(hit.cell.state === 'fixed'){
+        const tmp = hit.cell.aspect;
+        hit.cell.aspect = sourceCell.aspect;
+        sourceCell.aspect = tmp;
+      } else {
+        hit.cell.state = 'fixed';
+        hit.cell.aspect = sourceCell.aspect;
+        sourceCell.state = 'empty';
+        sourceCell.aspect = null;
+      }
+    } else {
+      hit.cell.state = 'fixed';
+      hit.cell.aspect = aspect;
+    }
+    clearSolutions();
+    renderBoard();
+    renderResults();
+  }
+
+  document.addEventListener('pointermove', onMove);
+  document.addEventListener('pointerup', onUp);
 }
 
-function attachCellInteractions(cx0, cy0){
+function attachCellInteractions(){
   const stage = document.getElementById('stage');
   const svgNode = stage.querySelector('svg');
   if(!svgNode) return;
   const svgSel = d3.select(svgNode);
   const cellSel = svgSel.selectAll('.cell');
-  const trashEl = document.getElementById('trashZone');
 
   cellSel.on('click', function(){
     handleCellClick(this.getAttribute('data-key'));
   });
 
-  const dragBehavior = d3.drag()
-    .clickDistance(6)
-    .filter(function(){
-      const k = this.getAttribute('data-key');
-      const c = cells.get(k);
-      return !!c && c.state === 'fixed';
-    })
-    .on('start', function(event){
-      const k = this.getAttribute('data-key');
-      const c = cells.get(k);
-      d3.select(this).classed('dragging', true);
-      trashEl.classList.add('drag-active');
-
-      const iconSize = SIZE * 1.05;
-      const ghost = svgSel.append('g').attr('class', 'drag-ghost').style('pointer-events', 'none');
-      ghost.append('circle').attr('r', SIZE*0.62).attr('fill', '#241d33').attr('stroke', '#c9a227').attr('stroke-width', 2).attr('opacity', 0.92);
-      ghost.append('image').attr('href', iconPath(c.aspect))
-        .attr('width', iconSize).attr('height', iconSize)
-        .attr('x', -iconSize/2).attr('y', -iconSize/2);
-      ghost.attr('transform', `translate(${event.x},${event.y})`);
-    })
-    .on('drag', function(event){
-      svgSel.select('.drag-ghost').attr('transform', `translate(${event.x},${event.y})`);
-
-      const se = event.sourceEvent;
-      const px = se.touches ? se.touches[0].clientX : se.clientX;
-      const py = se.touches ? se.touches[0].clientY : se.clientY;
-      const rect = trashEl.getBoundingClientRect();
-      const overTrash = px>=rect.left && px<=rect.right && py>=rect.top && py<=rect.bottom;
-      trashEl.classList.toggle('drag-hover', overTrash);
-    })
-    .on('end', function(event){
-      d3.select(this).classed('dragging', false);
-      svgSel.select('.drag-ghost').remove();
-      trashEl.classList.remove('drag-active', 'drag-hover');
-
-      const sourceKey = this.getAttribute('data-key');
-      const sourceCell = cells.get(sourceKey);
-      if(!sourceCell || sourceCell.state !== 'fixed') return;
-
-      const se = event.sourceEvent;
-      const px = se.changedTouches ? se.changedTouches[0].clientX : se.clientX;
-      const py = se.changedTouches ? se.changedTouches[0].clientY : se.clientY;
-      const rect = trashEl.getBoundingClientRect();
-      const droppedOnTrash = px>=rect.left && px<=rect.right && py>=rect.top && py<=rect.bottom;
-
-      if(droppedOnTrash){
-        sourceCell.state = 'empty';
-        sourceCell.aspect = null;
-        clearSolutions();
-        renderBoard();
-        renderResults();
-        return;
-      }
-
-      const target = findCellAtPoint(event.x, event.y, cx0, cy0);
-      if(!target || key([target.q,target.r]) === sourceKey) return;
-      if(target.state === 'blocked') return;
-
-      if(target.state === 'fixed'){
-        const tmp = target.aspect;
-        target.aspect = sourceCell.aspect;
-        sourceCell.aspect = tmp;
-      } else {
-        target.state = 'fixed';
-        target.aspect = sourceCell.aspect;
-        sourceCell.state = 'empty';
-        sourceCell.aspect = null;
-      }
-      clearSolutions();
-      renderBoard();
-      renderResults();
-    });
-
-  cellSel.call(dragBehavior);
+  cellSel.on('pointerdown', function(event){
+    const k = this.getAttribute('data-key');
+    const c = cells.get(k);
+    if(!c || c.state !== 'fixed') return;
+    event.preventDefault();
+    beginAspectDrag(c.aspect, event.clientX, event.clientY, { sourceKey: k });
+  });
 }
 
 function handleCellClick(k){
   const c = cells.get(k);
   if(!c) return;
-  if(mode === 'block'){
-    if(c.state === 'fixed') return;
-    c.state = c.state === 'blocked' ? 'empty' : 'blocked';
-  } else if(mode === 'aspect'){
-    if(c.state === 'blocked') return;
-    c.state = 'fixed';
-    c.aspect = selectedAspect;
-  }
+  // Fijar un aspecto ahora se hace arrastrándolo desde la lista; un
+  // clic solo sirve para bloquear/desbloquear una celda vacía. Las
+  // celdas con aspecto fijo se mueven o se borran arrastrando (hacia
+  // otra celda o hacia el tacho), no con un clic.
+  if(c.state === 'fixed') return;
+  c.state = c.state === 'blocked' ? 'empty' : 'blocked';
   clearSolutions();
   renderBoard();
   renderResults();
@@ -1109,31 +1204,27 @@ function renderResults(){
 // =====================================================================
 function buildAspectMenu(){
   const menu = document.getElementById('aspectMenu');
-  menu.innerHTML = Object.keys(ASPECTS).sort().map(a => `
-    <button type="button" class="aspect-item${a===selectedAspect ? ' active' : ''}" data-aspect="${a}">
+  menu.innerHTML = Object.keys(activeAspectsDict).sort().map(a => `
+    <button type="button" class="aspect-item" data-aspect="${a}">
       <img class="aspect-icon" src="${iconPath(a)}" alt="" onerror="this.style.display='none'">
       <span>${a}</span>
     </button>
   `).join('');
-  menu.addEventListener('click', (ev) => {
+}
+
+// Arrastrar un aspecto de la lista hasta una celda del tablero lo fija
+// ahí. Usa Pointer Events (en vez de d3.drag) porque el origen (la
+// lista, en HTML) y el destino (el tablero, un <svg> que se reconstruye
+// entero en cada renderBoard) son dos árboles de DOM distintos.
+function setupAspectDragToBoard(){
+  const menu = document.getElementById('aspectMenu');
+  menu.addEventListener('pointerdown', (ev) => {
     const btn = ev.target.closest('.aspect-item');
     if(!btn) return;
-    selectedAspect = btn.getAttribute('data-aspect');
-    menu.querySelectorAll('.aspect-item').forEach(b => b.classList.toggle('active', b===btn));
+    ev.preventDefault();
+    beginAspectDrag(btn.getAttribute('data-aspect'), ev.clientX, ev.clientY);
   });
 }
-
-function updateAspectPanelVisibility(){
-  document.getElementById('aspectPanel').classList.toggle('hidden', mode !== 'aspect');
-}
-
-document.getElementById('modeButtons').addEventListener('click', (ev) => {
-  const btn = ev.target.closest('button[data-mode]');
-  if(!btn) return;
-  mode = btn.getAttribute('data-mode');
-  document.querySelectorAll('#modeButtons button').forEach(b => b.classList.toggle('active', b===btn));
-  updateAspectPanelVisibility();
-});
 
 document.getElementById('newBoardBtn').addEventListener('click', () => {
   const radius = Math.max(1, Math.min(8, parseInt(document.getElementById('radiusInput').value,10) || 3));
@@ -1215,12 +1306,29 @@ document.getElementById('tabsBar').addEventListener('click', (ev) => {
 
 document.querySelectorAll('.mod-checkbox').forEach(cb => {
   cb.addEventListener('change', () => {
+    refreshActiveAspects();
+    buildAspectMenu();
+    // Si algún aspecto fijado en el tablero pertenecía a un mod que se
+    // acaba de destildar, lo soltamos para no dejar el tablero en un
+    // estado que el resolvedor ya no puede entender.
+    let boardChanged = false;
+    for(const c of cells.values()){
+      if(c.state === 'fixed' && !activeAspectsDict.hasOwnProperty(c.aspect)){
+        c.state = 'empty';
+        c.aspect = null;
+        boardChanged = true;
+      }
+    }
+    if(boardChanged) clearSolutions();
+    renderBoard();
+    renderResults();
     if(!tabPanels.tree.classList.contains('hidden')) renderTreeGraph();
   });
 });
 
+refreshActiveAspects();
 buildAspectMenu();
-updateAspectPanelVisibility();
+setupAspectDragToBoard();
 cells = buildBoard(3);
 renderBoard();
 renderResults();
