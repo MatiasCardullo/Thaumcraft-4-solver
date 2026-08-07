@@ -637,7 +637,7 @@ function handleIconError(el, name){
   }
   if(stage === 'png'){
     el.dataset.iconFallback = 'unknown';
-    setIconSrc(el, 'aspects/unknown.png');
+    setIconSrc(el, 'aspects/Unknown.png');
     return;
   }
   el.style.display = 'none';
