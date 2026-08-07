@@ -1,77 +1,19 @@
 
-// =====================================================================
-// ÁRBOL DE ASPECTOS
-// =====================================================================
-const ASPECTS = {
-  Aer: null, Aqua: null, Ignis: null, Terra: null, Ordo: null, Perditio: null,
-  Auram:        ["Praecantatio","Aer"],
-  Alienis:      ["Vacuos","Tenebrae"],
-  Arbor:        ["Aer","Herba"],
-  Bestia:       ["Victus","Motus"],
-  Cognitio:     ["Ignis","Spiritus"],
-  Corpus:       ["Mortuus","Bestia"],
-  Exanimis:     ["Motus","Mortuus"],
-  Fabrico:      ["Humanus","Instrumentum"],
-  Fames:        ["Victus","Vacuos"],
-  Gelum:        ["Ignis","Perditio"],
-  Herba:        ["Victus","Terra"],
-  Humanus:      ["Bestia","Cognitio"],
-  Instrumentum: ["Ordo","Humanus"],
-  Iter:         ["Motus","Terra"],
-  Limus:        ["Victus","Aqua"],
-  Lucrum:       ["Humanus","Fames"],
-  Lux:          ["Aer","Ignis"],
-  Machina:      ["Motus","Instrumentum"],
-  Messis:       ["Herba","Humanus"],
-  Metallum:     ["Terra","Vitreus"],
-  Meto:         ["Messis","Instrumentum"],
-  Mortuus:      ["Victus","Perditio"],
-  Motus:        ["Aer","Ordo"],
-  Pannus:       ["Instrumentum","Bestia"],
-  Perfodio:     ["Terra","Humanus"],
-  Permutatio:   ["Perditio","Ordo"],
-  Potentia:     ["Ordo","Ignis"],
-  Praecantatio: ["Vacuos","Potentia"],
-  Sano:         ["Victus","Ordo"],
-  Sensus:       ["Aer","Spiritus"],
-  Spiritus:     ["Victus","Mortuus"],
-  Telum:        ["Instrumentum","Ignis"],
-  Tempestas:    ["Aer","Aqua"],
-  Tenebrae:     ["Vacuos","Lux"],
-  Tutamen:      ["Instrumentum","Terra"],
-  Vacuos:       ["Aer","Perditio"],
-  Venenum:      ["Aqua","Perditio"],
-  Victus:       ["Aqua","Terra"],
-  Vinculum:     ["Motus","Perditio"],
-  Vitium:       ["Praecantatio","Perditio"],
-  Vitreus:      ["Terra","Ordo"],
-  Volatus:      ["Aer","Motus"]
-};
-
-// Aspectos agregados por mods de terceros (no forman parte de Thaumcraft
-// 4 base, así que quedan afuera del resolvedor y solo aparecen en el
-// árbol de aspectos si el usuario tilda la casilla correspondiente).
-const EXTRA_ASPECTS = {
-  Caelum:    { comps: ["Vitreus","Metallum"],  mod: "Thaumic Boots" },
-  Tabernus:  { comps: ["Tutamen","Iter"],      mod: "Thaumic Boots" },
-  Exubitor:  { comps: ["Alienis","Mortuus"],   mod: "Thaumic Warden" },
-  Desidia:   { comps: ["Vinculum","Spiritus"], mod: "Forbidden Magic" },
-  Gula:      { comps: ["Fames","Vacuos"],      mod: "Forbidden Magic" },
-  Infernus:  { comps: ["Ignis","Praecantatio"],mod: "Forbidden Magic" },
-  Invidia:   { comps: ["Sensus","Fames"],      mod: "Forbidden Magic" },
-  Ira:       { comps: ["Ignis","Telum"],       mod: "Forbidden Magic" },
-  Luxuria:   { comps: ["Corpus","Fames"],      mod: "Forbidden Magic" },
-  Superbia:  { comps: ["Volatus","Vacuos"],    mod: "Forbidden Magic" },
-  Sanctus:   { comps: ["Spiritus","Auram"],    mod: "The Elysium" },
-  Electrum:  { comps: ["Potentia","Machina"],  mod: "GregTech" },
-  Magneto:   { comps: ["Metallum","Iter"],     mod: "GregTech" },
-  Nebrisum:  { comps: ["Lucrum","Perfodio"],   mod: "GregTech" },
-  Radio:     { comps: ["Potentia","Lux"],      mod: "GregTech" },
-  Strontio:  { comps: ["Perditio","Cognitio"], mod: "GregTech" },
-  Terminus:  { comps: ["Alienis","Lucrum"],    mod: "Avaritia" },
-  Tempus:    { comps: ["Vacuos","Ordo"],       mod: "Magic Bees" },
-  Tincturem: { comps: ["Lux","Ordo"],          mod: "Botanical Addon" },
-};
+let ASPECTS = {};
+let EXTRA_ASPECTS = {};
+// Carga aspects.json (aspectos base + agregados por mods) y arma los
+// diccionarios derivados (grafo de combinaciones, complejidad,
+// interacción) que el resto de la app asume ya listos.
+async function loadAspectData(){
+  const res = await fetch('aspects.json');
+  if(!res.ok) throw new Error(`No se pudo cargar aspects.json (HTTP ${res.status})`);
+  const data = await res.json();
+  ASPECTS = data.aspects || {};
+  EXTRA_ASPECTS = data.extraAspects || {};
+  ASPECT_GRAPH = buildGraph(ASPECTS);
+  ASPECT_COMPLEXITY = computeAspectComplexity();
+  ASPECT_INTERACTION = computeAspectInteraction();
+}
 
 // Descompone un aspecto en la cantidad total de cada aspecto primario
 // (Aer/Aqua/Ignis/Terra/Ordo/Perditio) que hace falta para llegar a él
@@ -99,7 +41,7 @@ function buildGraph(aspects){
   }
   return g;
 }
-let ASPECT_GRAPH = buildGraph(ASPECTS);
+let ASPECT_GRAPH = {};
 
 // Peso de complejidad: los 6 aspectos primarios valen 1; cada aspecto
 // compuesto suma la complejidad de sus dos componentes. Así un
@@ -119,7 +61,7 @@ function computeAspectComplexity(aspectsDict){
   Object.keys(aspectsDict).forEach(getComplexity);
   return complexity;
 }
-let ASPECT_COMPLEXITY = computeAspectComplexity();
+let ASPECT_COMPLEXITY = {};
 
 // Peso de interacción: en cuántas combinaciones distintas se usa cada
 // aspecto como componente de otro aspecto.
@@ -134,7 +76,7 @@ function computeAspectInteraction(aspectsDict){
   }
   return interaction;
 }
-const ASPECT_INTERACTION = computeAspectInteraction();
+let ASPECT_INTERACTION = {};
 
 function shortestAspectPath(start, end){
   if(start===end) return [start];
@@ -672,19 +614,30 @@ function iconPathPng(name){
 }
 
 // Handler común para el onerror de cualquier ícono (tanto <img> como
-// <image> dentro de un <svg>). Primera falla: probamos el .png del
-// mismo aspecto. Si el .png también falla, ya no insistimos más: lo
-// escondemos y, si está dentro de una celda del tablero, marcamos la
-// celda como "sin ícono" para que se note a simple vista.
+// <image> dentro de un <svg>). Encadena tres intentos por aspecto:
+// 1) el .svg (src normal) 2) el .png del mismo nombre 3) un
+// "unknown.png" genérico, para que un aspecto sin ícono todavía muestre
+// algo reconocible en vez de quedar vacío. Si hasta eso falla, recién
+// ahí se esconde y, si está dentro de una celda del tablero, se marca
+// la celda como "sin ícono" para que se note a simple vista.
+function setIconSrc(el, src){
+  if(el.tagName && el.tagName.toLowerCase() === 'image'){
+    el.setAttribute('href', src);
+  } else {
+    el.src = src;
+  }
+}
+
 function handleIconError(el, name){
-  if(el.dataset.iconFallback !== 'png'){
+  const stage = el.dataset.iconFallback;
+  if(!stage){
     el.dataset.iconFallback = 'png';
-    const png = iconPathPng(name);
-    if(el.tagName && el.tagName.toLowerCase() === 'image'){
-      el.setAttribute('href', png);
-    } else {
-      el.src = png;
-    }
+    setIconSrc(el, iconPathPng(name));
+    return;
+  }
+  if(stage === 'png'){
+    el.dataset.iconFallback = 'unknown';
+    setIconSrc(el, 'aspects/unknown.png');
     return;
   }
   el.style.display = 'none';
@@ -1384,6 +1337,42 @@ function renderResults(){
 }
 
 // =====================================================================
+// TABS
+// =====================================================================
+const tabPanels = {
+  solver: document.getElementById('tab-solver'),
+  tree: document.getElementById('tab-tree'),
+};
+
+function activateTab(name){
+  document.querySelectorAll('#tabsBar .tab-btn').forEach(b => {
+    const active = b.getAttribute('data-tab') === name;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+  for(const [k, panel] of Object.entries(tabPanels)){
+    panel.classList.toggle('hidden', k !== name);
+  }
+  if(name === 'tree'){
+    renderTreeGraph();
+  } else if(treeSimulation){
+    // Se deja de renderizar el árbol al salir de la pestaña, para no
+    // gastar ciclos de la simulación de fuerzas mientras no se ve.
+    // Antes de soltarla, guardamos dónde quedó cada nodo para poder
+    // retomar exactamente desde ahí la próxima vez que se abra.
+    for(const n of treeSimulation.nodes()) treeNodePositions.set(n.id, { x: n.x, y: n.y });
+    treeSimulation.stop();
+    treeSimulation = null;
+  }
+}
+
+document.getElementById('tabsBar').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('.tab-btn');
+  if(!btn) return;
+  activateTab(btn.getAttribute('data-tab'));
+});
+
+// =====================================================================
 // INIT + EVENTOS UI
 // =====================================================================
 function buildAspectMenu(){
@@ -1407,6 +1396,70 @@ function setupAspectDragToBoard(){
     if(!btn) return;
     ev.preventDefault();
     beginAspectDrag(btn.getAttribute('data-aspect'), ev.clientX, ev.clientY);
+  });
+}
+
+// Arma la lista de checkboxes "incluir aspectos de otros mods" a partir
+// de los mods presentes en EXTRA_ASPECTS (ya cargado desde aspects.json),
+// en vez de tenerlos escritos a mano en el HTML. Si mañana se agrega un
+// mod nuevo al JSON, el checkbox aparece solo.
+function buildModChecklist(){
+  const container = document.getElementById('modCheckboxList');
+  if(!container) return;
+  const mods = [...new Set(Object.values(EXTRA_ASPECTS).map(info => info.mod))]
+    .sort((a, b) => a.localeCompare(b));
+  if(mods.length === 0){
+    container.innerHTML = '<p class="hint" style="margin:0;">No hay aspectos de mods cargados en aspects.json.</p>';
+    return;
+  }
+  container.innerHTML = mods.map(m => `
+    <label class="tree-mod-toggle">
+      <input type="checkbox" class="mod-checkbox" data-mod="${m}">
+      ${m}
+    </label>
+  `).join('');
+}
+
+// Un único listener delegado en el contenedor (en vez de uno por
+// checkbox) para que siga funcionando aunque buildModChecklist()
+// reconstruya la lista más adelante.
+function setupModCheckboxes(){
+  const container = document.getElementById('modCheckboxList');
+  if(!container) return;
+  container.addEventListener('change', (ev) => {
+    if(!ev.target.classList.contains('mod-checkbox')) return;
+    refreshActiveAspects();
+    buildAspectMenu();
+    // Si algún aspecto fijado en el tablero pertenecía a un mod que se
+    // acaba de destildar, lo soltamos para no dejar el tablero en un
+    // estado que el resolvedor ya no puede entender.
+    let boardChanged = false;
+    for(const c of cells.values()){
+      if(c.state === 'fixed' && !activeAspectsDict.hasOwnProperty(c.aspect)){
+        c.state = 'empty';
+        c.aspect = null;
+        boardChanged = true;
+      }
+    }
+    if(boardChanged) clearSolutions();
+    renderBoard();
+    renderResults();
+    if(!tabPanels.tree.classList.contains('hidden')) renderTreeGraph();
+  });
+}
+
+// Botón para mostrar/ocultar la barra lateral de mods en la pestaña del
+// árbol. Al plegarla el gráfico pasa a ocupar todo el ancho, así que
+// re-renderizamos para que el <svg> y el encuadre inicial se ajusten.
+function setupTreeSidebarToggle(){
+  const btn = document.getElementById('toggleModSidebarBtn');
+  const layout = document.getElementById('treeLayout');
+  if(!btn || !layout) return;
+  btn.addEventListener('click', () => {
+    const collapsed = layout.classList.toggle('sidebar-collapsed');
+    btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    btn.textContent = collapsed ? '☰ Mods' : '✕ Mods';
+    if(!tabPanels.tree.classList.contains('hidden')) renderTreeGraph();
   });
 }
 
@@ -1452,67 +1505,28 @@ document.getElementById('rotateRightBtn').addEventListener('click', () => {
   renderBoard();
 });
 
-// =====================================================================
-// TABS
-// =====================================================================
-const tabPanels = {
-  solver: document.getElementById('tab-solver'),
-  tree: document.getElementById('tab-tree'),
-};
+async function init(){
+  try {
+    await loadAspectData();
+  } catch(err){
+    console.error(err);
+    const menu = document.getElementById('aspectMenu');
+    if(menu){
+      menu.innerHTML = '<p class="hint" style="margin:0;">No se pudieron cargar los aspectos (aspects.json). Revisá que el archivo esté publicado junto al resto del sitio.</p>';
+    }
+    return;
+  }
 
-function activateTab(name){
-  document.querySelectorAll('#tabsBar .tab-btn').forEach(b => {
-    const active = b.getAttribute('data-tab') === name;
-    b.classList.toggle('active', active);
-    b.setAttribute('aria-selected', active ? 'true' : 'false');
-  });
-  for(const [k, panel] of Object.entries(tabPanels)){
-    panel.classList.toggle('hidden', k !== name);
-  }
-  if(name === 'tree'){
-    renderTreeGraph();
-  } else if(treeSimulation){
-    // Se deja de renderizar el árbol al salir de la pestaña, para no
-    // gastar ciclos de la simulación de fuerzas mientras no se ve.
-    // Antes de soltarla, guardamos dónde quedó cada nodo para poder
-    // retomar exactamente desde ahí la próxima vez que se abra.
-    for(const n of treeSimulation.nodes()) treeNodePositions.set(n.id, { x: n.x, y: n.y });
-    treeSimulation.stop();
-    treeSimulation = null;
-  }
+  buildModChecklist();
+  setupModCheckboxes();
+  setupTreeSidebarToggle();
+
+  refreshActiveAspects();
+  buildAspectMenu();
+  setupAspectDragToBoard();
+  cells = buildBoard(3);
+  renderBoard();
+  renderResults();
 }
 
-document.getElementById('tabsBar').addEventListener('click', (ev) => {
-  const btn = ev.target.closest('.tab-btn');
-  if(!btn) return;
-  activateTab(btn.getAttribute('data-tab'));
-});
-
-document.querySelectorAll('.mod-checkbox').forEach(cb => {
-  cb.addEventListener('change', () => {
-    refreshActiveAspects();
-    buildAspectMenu();
-    // Si algún aspecto fijado en el tablero pertenecía a un mod que se
-    // acaba de destildar, lo soltamos para no dejar el tablero en un
-    // estado que el resolvedor ya no puede entender.
-    let boardChanged = false;
-    for(const c of cells.values()){
-      if(c.state === 'fixed' && !activeAspectsDict.hasOwnProperty(c.aspect)){
-        c.state = 'empty';
-        c.aspect = null;
-        boardChanged = true;
-      }
-    }
-    if(boardChanged) clearSolutions();
-    renderBoard();
-    renderResults();
-    if(!tabPanels.tree.classList.contains('hidden')) renderTreeGraph();
-  });
-});
-
-refreshActiveAspects();
-buildAspectMenu();
-setupAspectDragToBoard();
-cells = buildBoard(3);
-renderBoard();
-renderResults();
+init();

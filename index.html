@@ -4,7 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Resolvedor de investigación — Thaumcraft 4</title>
-<link rel="manifest" href="/manifest.json">
+<link rel="aspects" href="aspects.json">
+<link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="styles.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -83,22 +84,28 @@
   </div>
 
   <div class="tab-panel hidden" id="tab-tree" role="tabpanel">
-    <div class="panel">
-      <h2>Árbol de aspectos</h2>
-      <div class="tree-mod-list">
-        <span class="tree-mod-label">Incluir aspectos de otros mods:</span>
-        <label class="tree-mod-toggle"><input type="checkbox" class="mod-checkbox" data-mod="Thaumic Boots"> Thaumic Boots</label>
-        <label class="tree-mod-toggle"><input type="checkbox" class="mod-checkbox" data-mod="Thaumic Warden"> Thaumic Warden</label>
-        <label class="tree-mod-toggle"><input type="checkbox" class="mod-checkbox" data-mod="Forbidden Magic"> Forbidden Magic</label>
-        <label class="tree-mod-toggle"><input type="checkbox" class="mod-checkbox" data-mod="The Elysium"> The Elysium</label>
-        <label class="tree-mod-toggle"><input type="checkbox" class="mod-checkbox" data-mod="GregTech"> GregTech</label>
-        <label class="tree-mod-toggle"><input type="checkbox" class="mod-checkbox" data-mod="Avaritia"> Avaritia</label>
-        <label class="tree-mod-toggle"><input type="checkbox" class="mod-checkbox" data-mod="Magic Bees"> Magic Bees</label>
-        <label class="tree-mod-toggle"><input type="checkbox" class="mod-checkbox" data-mod="Botanical Addon"> Botanical Addon</label>
+    <div class="layout tree-layout" id="treeLayout">
+
+      <div class="tree-sidebar">
+        <div class="panel">
+          <h2>Otros mods</h2>
+          <p class="hint" style="margin-top:0;">Tildá los mods cuyos aspectos querés ver en el árbol (y disponibles para fijar en el tablero del resolvedor).</p>
+          <div class="tree-mod-list" id="modCheckboxList"></div>
+        </div>
       </div>
-      <div class="stage" id="treeMapContainer"></div>
-      <div class="tree-aspect-info hidden" id="treeAspectInfo"></div>
-      <p class="hint">Hacé clic en un aspecto para ver de qué aspectos primarios está hecho.</p>
+
+      <div>
+        <div class="panel">
+          <div class="panel-header-row">
+            <h2>Árbol de aspectos</h2>
+            <button type="button" id="toggleModSidebarBtn" class="mod-sidebar-toggle-btn" aria-expanded="true" title="Mostrar/ocultar lista de mods">✕ Mods</button>
+          </div>
+          <div class="stage" id="treeMapContainer"></div>
+          <div class="tree-aspect-info hidden" id="treeAspectInfo"></div>
+          <p class="hint">Hacé clic en un aspecto para ver de qué aspectos primarios está hecho.</p>
+        </div>
+      </div>
+
     </div>
   </div>
 
