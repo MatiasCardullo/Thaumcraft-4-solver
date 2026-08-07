@@ -102,7 +102,7 @@ function buildGraph(aspects){
 let ASPECT_GRAPH = buildGraph(ASPECTS);
 
 // Peso de complejidad: los 6 aspectos primarios valen 1; cada aspecto
-// compuesto suma 1 + la complejidad de sus dos componentes. Así un
+// compuesto suma la complejidad de sus dos componentes. Así un
 // aspecto armado a partir de compuestos ya complejos pesa mucho más
 // que uno armado directamente de primarios.
 function computeAspectComplexity(aspectsDict){
@@ -112,7 +112,7 @@ function computeAspectComplexity(aspectsDict){
     if(complexity[name] !== undefined) return complexity[name];
     const comps = aspectsDict[name];
     if(!comps){ complexity[name] = 1; return 1; }
-    const c = 1 + getComplexity(comps[0]) + getComplexity(comps[1]);
+    const c = getComplexity(comps[0]) + getComplexity(comps[1]);
     complexity[name] = c;
     return c;
   }
@@ -363,6 +363,21 @@ function buildTreeStartingWith(cellsMap, terminals, trulyAvailable, t1, t2){
   // anclaje original) usa menos celdas nuevas; si es así, la reconectamos.
   relaxTree(cellsMap, trulyAvailable, edges, treeNodes, occupied);
 
+  // Pasada de "puentes": revisa, celda por celda dentro de cada rama,
+  // si ya quedó pegada a otra celda del árbol con un aspecto
+  // compatible, y si es así poda el resto de la rama ahí. Corre
+  // después de relaxTree (que puede haber movido anclajes y creado
+  // nuevas adyacencias) y una vez más relaxTree después, por si el
+  // recorte habilita a su vez otro acortamiento.
+  bridgeTree(cellsMap, edges, treeNodes, occupied);
+  relaxTree(cellsMap, trulyAvailable, edges, treeNodes, occupied);
+
+  // Pasada de "celda redundante": ahora que ya se probaron todos los
+  // reanclajes y atajos posibles, revisa si dos ramas distintas (raíz
+  // incluida) terminaron necesitando, cada una por su lado, una celda
+  // con el mismo rol cuando con una sola, compartida, alcanza para las dos.
+  eliminateRedundantCells(cellsMap, edges, treeNodes, occupied);
+
   const intermediateEntries = [...treeNodes.entries()].filter(([ck]) => cellsMap.get(ck).state !== 'fixed');
   const cellsUsed = intermediateEntries.length;
   const complexityUsed = intermediateEntries.reduce((sum, [,asp]) => sum + (ASPECT_COMPLEXITY[asp] || 0), 0);
@@ -440,6 +455,153 @@ function relaxTree(cellsMap, trulyAvailable, edges, treeNodes, occupied){
   }
 }
 
+// Pasada de "puentes cortos": a diferencia de relaxTree (que descarta
+// toda la rama y busca desde cero un nuevo camino completo hacia algún
+// nodo del árbol, lo cual exige encontrar una cadena de aspectos de una
+// longitud EXACTA que calce con la distancia en la grilla), acá vamos
+// celda por celda a lo largo del camino ya construido de cada rama y
+// nos preguntamos algo más simple: ¿esta celda ya quedó pegada, en el
+// tablero, a otra celda que también es parte del árbol (de otra rama,
+// o del tramo raíz), y esos dos aspectos combinan directamente? Si es
+// así, no hace falta seguir cadena abajo: podamos el resto de la rama
+// ahí mismo y la empalmamos con esa celda vecina. Esto agarra atajos
+// que relaxTree se puede perder porque no dependen de recalcular una
+// ruta entera, solo de una adyacencia física + un enlace válido del
+// árbol de combinación.
+function bridgeTree(cellsMap, edges, treeNodes, occupied){
+  const MAX_ROUNDS = 3;
+
+  function aspectAt(ck, coord){
+    const cell = cellsMap.get(ck);
+    if(cell && cell.state === 'fixed') return cell.aspect;
+    if(treeNodes.has(ck)) return treeNodes.get(ck);
+    return null;
+  }
+
+  for(let round = 0; round < MAX_ROUNDS; round++){
+    let improvedAny = false;
+
+    for(let i = 1; i < edges.length; i++){
+      const edge = edges[i];
+      const ownedCoords = edge.path.slice(1, -1).map(c => key(c));
+      if(ownedCoords.length < 2) continue; // ya es lo más corto posible
+
+      // Igual que en relaxTree: si otra rama cuelga de una celda de
+      // esta, no la tocamos.
+      const anchoredCoords = new Set(edges.filter((_, j) => j !== i).map(e => key([e.b.q, e.b.r])));
+      const isLeaf = !ownedCoords.some(ck => anchoredCoords.has(ck));
+      if(!isLeaf) continue;
+
+      const ownedSet = new Set(ownedCoords);
+      const tKey = key([edge.a.q, edge.a.r]);
+      let shortcut = null;
+
+      // Recorremos la rama desde su arranque (la celda más cercana al
+      // aspecto que se sumó) hacia su punto de anclaje actual, y nos
+      // quedamos con el primer punto donde ya se puede saltar afuera:
+      // así se maximiza cuánto se poda.
+      for(let p = 1; p < ownedCoords.length && !shortcut; p++){
+        const coord = edge.path[p];
+        const aspectHere = edge.chain[p];
+        for(const nb of neighbors(coord)){
+          const nk = key(nb);
+          if(nk === tKey) continue;              // el propio arranque de la rama, no es atajo
+          if(ownedSet.has(nk)) continue;          // sigue siendo esta misma rama
+          if(p+1 < edge.path.length && key(edge.path[p+1]) === nk) continue; // el siguiente paso natural, no es un atajo nuevo
+          const nbAspect = aspectAt(nk, nb);
+          if(!nbAspect) continue;                 // esa celda no forma parte del árbol todavía
+          if(!ASPECT_GRAPH[aspectHere] || !ASPECT_GRAPH[aspectHere].has(nbAspect)) continue;
+          shortcut = { p, coord: nb, aspect: nbAspect };
+          break;
+        }
+      }
+
+      if(shortcut){
+        const dropped = ownedCoords.slice(shortcut.p); // celdas que dejan de hacer falta
+        dropped.forEach(ck => { occupied.delete(ck); treeNodes.delete(ck); });
+        edge.path = edge.path.slice(0, shortcut.p + 1).concat([shortcut.coord]);
+        edge.chain = edge.chain.slice(0, shortcut.p + 1).concat([shortcut.aspect]);
+        edge.b = { q: shortcut.coord[0], r: shortcut.coord[1], aspect: shortcut.aspect };
+        improvedAny = true;
+      }
+    }
+
+    if(!improvedAny) break;
+  }
+}
+
+// Pasada de "celda redundante": el caso que bridgeTree no puede
+// arreglar es cuando la adyacencia útil aparece justo en la ÚLTIMA
+// celda de una rama hoja (la que ya se conecta directo al resto del
+// árbol) — ahí no hay nada que podar del lado de esa rama, porque esa
+// celda ya es indispensable. Pero puede pasar que sea la OTRA rama
+// (incluida la raíz, que no se puede tocar en sus extremos) la que
+// tiene una celda de sobra: si el tramo raíz necesita, por ejemplo,
+// un "Terra" pegado a Vitreus para seguir camino, y la rama hoja YA
+// va a poner un "Terra" propio pegado a Vitreus (para llegar ella
+// misma), esas dos celdas de "Terra" son redundantes entre sí — con
+// una sola alcanza para las dos. Acá revisamos cada celda intermedia
+// de cada rama (raíz incluida, pero sin tocar sus extremos) y nos
+// preguntamos: ¿ya hay otra celda distinta, puesta por otra rama, que
+// queda pegada tanto a la celda anterior como a la siguiente de esta
+// cadena, con aspectos que combinan igual de bien? Si es así, esta
+// celda sobra: la sacamos y reusamos la que ya estaba puesta.
+function eliminateRedundantCells(cellsMap, edges, treeNodes, occupied){
+  const MAX_ROUNDS = 3;
+  const sharedCoords = new Set(); // celdas que ya pasaron a ser compartidas: no se vuelven a tocar
+
+  function aspectAt(ck){
+    const cell = cellsMap.get(ck);
+    if(cell && cell.state === 'fixed') return cell.aspect;
+    if(treeNodes.has(ck)) return treeNodes.get(ck);
+    return null;
+  }
+
+  for(let round = 0; round < MAX_ROUNDS; round++){
+    let improvedAny = false;
+
+    for(const edge of edges){
+      // path[0] y path[length-1] son los extremos (terminal o punto de
+      // anclaje), no celdas propias descartables: solo se revisan las
+      // posiciones intermedias.
+      for(let p = 1; p < edge.path.length - 1; p++){
+        const ck = key(edge.path[p]);
+        if(sharedCoords.has(ck)) continue; // ya es una celda compartida, no se toca de nuevo
+
+        const before = edge.path[p-1];
+        const after = edge.path[p+1];
+        const aspBefore = edge.chain[p-1];
+        const aspAfter = edge.chain[p+1];
+
+        let replacement = null;
+        for(const nb of neighbors(before)){
+          const nk = key(nb);
+          if(nk === ck) continue; // la celda propia, no es un reemplazo
+          const nbAspect = aspectAt(nk);
+          if(!nbAspect) continue; // esa celda no forma parte del árbol
+          if(!ASPECT_GRAPH[aspBefore] || !ASPECT_GRAPH[aspBefore].has(nbAspect)) continue;
+          if(!ASPECT_GRAPH[nbAspect] || !ASPECT_GRAPH[nbAspect].has(aspAfter)) continue;
+          // también tiene que quedar pegada a la celda siguiente
+          if(!neighbors(nb).some(x => key(x) === key(after))) continue;
+          replacement = { coord: nb, aspect: nbAspect };
+          break;
+        }
+
+        if(replacement){
+          occupied.delete(ck);
+          treeNodes.delete(ck);
+          edge.path[p] = replacement.coord;
+          edge.chain[p] = replacement.aspect;
+          sharedCoords.add(key(replacement.coord));
+          improvedAny = true;
+        }
+      }
+    }
+
+    if(!improvedAny) break;
+  }
+}
+
 // Genera varias soluciones candidatas —una por cada par inicial posible
 // (con 3 aspectos: A→B luego C, B→C luego A, A→C luego B; con más
 // aspectos, todos los pares posibles)— y las devuelve ordenadas primero
@@ -502,10 +664,32 @@ function solveBoard(cells){
   return structurallyUnique.slice(0, 8);
 }
 
-// Ruta a los íconos SVG de cada aspecto. Colocá los archivos en una
-// carpeta "aspects" junto a este HTML, nombrados igual que el aspecto
 function iconPath(name){
   return `aspects/${name}.svg`;
+}
+function iconPathPng(name){
+  return `aspects/${name}.png`;
+}
+
+// Handler común para el onerror de cualquier ícono (tanto <img> como
+// <image> dentro de un <svg>). Primera falla: probamos el .png del
+// mismo aspecto. Si el .png también falla, ya no insistimos más: lo
+// escondemos y, si está dentro de una celda del tablero, marcamos la
+// celda como "sin ícono" para que se note a simple vista.
+function handleIconError(el, name){
+  if(el.dataset.iconFallback !== 'png'){
+    el.dataset.iconFallback = 'png';
+    const png = iconPathPng(name);
+    if(el.tagName && el.tagName.toLowerCase() === 'image'){
+      el.setAttribute('href', png);
+    } else {
+      el.src = png;
+    }
+    return;
+  }
+  el.style.display = 'none';
+  const cellGroup = el.closest ? el.closest('.cell') : null;
+  if(cellGroup) cellGroup.classList.add('icon-missing');
 }
 
 // =====================================================================
@@ -744,7 +928,7 @@ function renderTreeGraph(){
     .attr('x', d => -(d.r * 1.44) / 2)
     .attr('y', d => -(d.r * 1.44) / 2)
     .style('pointer-events', 'none')
-    .on('error', function(){ d3.select(this).style('display', 'none'); });
+    .on('error', function(event, d){ handleIconError(this, d.id); });
 
   nodeSel.append('text')
     .text(d => d.id)
@@ -780,7 +964,7 @@ function renderTreeGraph(){
       const breakdownStr = parts.map(([n, c]) => `${c} ${n}`).join(', ');
       const modLine = d.isExtra ? `<div class="meta">Aspecto de mod: ${d.mod}</div>` : '';
       infoPanel.innerHTML = `
-        <div class="title"><img src="${iconPath(d.id)}" alt="" onerror="this.style.display='none'">${d.id}</div>
+        <div class="title"><img src="${iconPath(d.id)}" alt="" onerror="handleIconError(this, '${d.id}')">${d.id}</div>
         <div class="breakdown">${breakdownStr}</div>
         <div class="meta">Nivel ${d.tier} · Complejidad ${complexity[d.id]}</div>
         ${modLine}
@@ -975,7 +1159,7 @@ function renderBoard(){
       <polygon points="${pts}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeW}"><title>${asp ? asp+' ' : ''}(${c.q}, ${c.r})</title></polygon>
       ${asp ? `
         <image href="${iconPath(asp)}" x="${icx - iconSize/2}" y="${icy - iconSize/2}" width="${iconSize}" height="${iconSize}"
-          style="pointer-events:none" onerror="this.style.display='none'; this.parentNode.classList.add('icon-missing');" />
+          style="pointer-events:none" onerror="handleIconError(this, '${asp}')" />
         <text x="${icx}" y="${icy + SIZE*0.72}" class="cell-name">${asp}</text>
       ` : ''}
     </g>`;
@@ -1032,7 +1216,7 @@ function beginAspectDrag(aspect, startX, startY, opts){
       started = true;
       ghost = document.createElement('div');
       ghost.className = 'aspect-drag-ghost';
-      ghost.innerHTML = `<img src="${iconPath(aspect)}" alt="" onerror="this.onerror=null">`;
+      ghost.innerHTML = `<img src="${iconPath(aspect)}" alt="" onerror="handleIconError(this, '${aspect}')">`;
       document.body.appendChild(ghost);
       if(sourceKey){
         const sourceEl = document.querySelector(`.cell[data-key="${sourceKey}"]`);
@@ -1180,7 +1364,7 @@ function renderResults(){
     for(const asp of [...used].sort()){
       leg += `<div class="item">
         <span class="swatch">
-          <img src="${iconPath(asp)}" alt="" style="width:100%;height:100%;object-fit:contain;" onerror="this.style.display='none'">
+          <img src="${iconPath(asp)}" alt="" style="width:100%;height:100%;object-fit:contain;" onerror="handleIconError(this, '${asp}')">
         </span>${asp}
       </div>`;
     }
@@ -1206,7 +1390,7 @@ function buildAspectMenu(){
   const menu = document.getElementById('aspectMenu');
   menu.innerHTML = Object.keys(activeAspectsDict).sort().map(a => `
     <button type="button" class="aspect-item" data-aspect="${a}">
-      <img class="aspect-icon" src="${iconPath(a)}" alt="" onerror="this.style.display='none'">
+      <img class="aspect-icon" src="${iconPath(a)}" alt="" onerror="handleIconError(this, '${a}')">
       <span>${a}</span>
     </button>
   `).join('');

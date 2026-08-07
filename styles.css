@@ -244,10 +244,8 @@ button.full {
 }
 
 .stage {
-    background: radial-gradient(ellipse at 50% 30%, #1e1730 0%, #130f1c 70%);
     border: 1px solid var(--line);
     border-radius: var(--radius);
-    padding: 10px;
     display: flex;
     justify-content: center;
     overflow: auto;

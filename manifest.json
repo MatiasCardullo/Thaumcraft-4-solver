@@ -12,8 +12,14 @@
   "theme_color": "#15111e",
   "screenshots" : [
     {
-      "src": "screenshot.png",
-      "sizes": "1920x1080",
+      "src": "screenshot1.png",
+      "sizes": "1251x1080",
+      "type": "image/png",
+      "platform": "wide"
+    },
+    {
+      "src": "screenshot2.png",
+      "sizes": "1332x997",
       "type": "image/png",
       "platform": "wide"
     }
