@@ -1008,12 +1008,11 @@ let solution = null;
 let rotation = 0;
 const SIZE = 30;
 
-// Limpia cualquier solución calculada (se usa cada vez que el tablero
-// cambia, para no mostrar un resultado que ya no corresponde).
-function clearSolutions(){
-  solutions = [];
+// Recalcula las conexiones cada vez que cambia el tablero.
+function recalculateSolutions(){
+  solutions = solveBoard(cells);
   currentSolutionIndex = 0;
-  solution = null;
+  solution = solutions[currentSolutionIndex] || null;
 }
 
 function buildBoard(radius){
@@ -1212,7 +1211,7 @@ function beginAspectDrag(aspect, startX, startY, opts){
         if(sourceCell){
           sourceCell.state = 'empty';
           sourceCell.aspect = null;
-          clearSolutions();
+          recalculateSolutions();
           renderBoard();
           renderResults();
         }
@@ -1240,7 +1239,7 @@ function beginAspectDrag(aspect, startX, startY, opts){
       hit.cell.state = 'fixed';
       hit.cell.aspect = aspect;
     }
-    clearSolutions();
+    recalculateSolutions();
     renderBoard();
     renderResults();
   }
@@ -1278,7 +1277,7 @@ function handleCellClick(k){
   // otra celda o hacia el tacho), no con un clic.
   if(c.state === 'fixed') return;
   c.state = c.state === 'blocked' ? 'empty' : 'blocked';
-  clearSolutions();
+  recalculateSolutions();
   renderBoard();
   renderResults();
 }
@@ -1288,7 +1287,7 @@ function renderResults(){
   const nav = document.getElementById('resultNav');
 
   if(!solutions.length || !solution){
-    box.innerHTML = '<p class="empty-note">Todavía no resolviste ninguna conexión. Fijá al menos 2 aspectos y tocá "Resolver conexiones".</p>';
+    box.innerHTML = '<p class="empty-note">Fijá al menos 2 aspectos en el tablero para ver las conexiones.</p>';
     nav.classList.add('hidden');
     return;
   }
@@ -1441,7 +1440,7 @@ function setupModCheckboxes(){
         boardChanged = true;
       }
     }
-    if(boardChanged) clearSolutions();
+    if(boardChanged) recalculateSolutions();
     renderBoard();
     renderResults();
     if(!tabPanels.tree.classList.contains('hidden')) renderTreeGraph();
@@ -1467,15 +1466,7 @@ document.getElementById('newBoardBtn').addEventListener('click', () => {
   const radius = Math.max(1, Math.min(8, parseInt(document.getElementById('radiusInput').value,10) || 3));
   document.getElementById('radiusInput').value = radius;
   cells = buildBoard(radius);
-  clearSolutions();
-  renderBoard();
-  renderResults();
-});
-
-document.getElementById('solveBtn').addEventListener('click', () => {
-  solutions = solveBoard(cells);
-  currentSolutionIndex = 0;
-  solution = solutions[currentSolutionIndex] || null;
+  recalculateSolutions();
   renderBoard();
   renderResults();
 });
@@ -1525,6 +1516,7 @@ async function init(){
   buildAspectMenu();
   setupAspectDragToBoard();
   cells = buildBoard(3);
+  recalculateSolutions();
   renderBoard();
   renderResults();
 }

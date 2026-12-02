@@ -63,7 +63,7 @@ También podés usar cualquier otro servidor HTTP estático si preferís.
 1. Ajustá el radio del tablero.
 2. Marcá las celdas que no estén en tu mesa.
 3. Arrastrá los aspectos hasta las celdas que correspondan.
-4. Presioná “Resolver conexiones”.
+4. Las conexiones se recalculan automáticamente cada vez que modificás el tablero.
 5. Revisá los resultados y navegá entre soluciones.
 6. En la pestaña “Árbol de aspectos”, podés ver cómo se componen los elementos.
 
